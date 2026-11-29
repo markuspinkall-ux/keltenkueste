@@ -333,7 +333,7 @@ func _rebuild_actions() -> void:
 			_add_action("Gold abbauen", "Zur nächsten Goldmine: 20 s graben, Gold zum Rathaus bringen, wiederholen.\n(Oder Goldmine anklicken)", world.auto_work.bind("gold"))
 		if types.has("holzfaeller"):
 			_add_action("Holz fällen", "Zum nächsten Baum: 20 s fällen, Holz zum Lager bringen, wiederholen.\n(Oder Baum anklicken)", world.auto_work.bind("holz"))
-		if types.has("krieger"):
+		if types.has("jaeger"):
 			_add_action("Jagen", "Nächstes Reh jagen, Beute zum Rathaus bringen, weiterjagen.\n(Oder Reh anklicken)", world.auto_work.bind("jagen"))
 		_add_action("Halt", "Einheiten anhalten", world.stop_selected)
 		var builders := su.filter(func(u): return u.def.can_build)
@@ -432,7 +432,7 @@ Auswahl:  Linksklick – auswählen     Rahmen ziehen – mehrere Einheiten
 Befehle (Einheit wählen, dann Ziel anklicken – links oder rechts):
           Goldmine – Goldgräber graben 20 s, bringen Gold zum Rathaus, wiederholen
           Baum – Holzfäller fällen 20 s, bringen Holz zum Lager, wiederholen
-          Reh – Krieger jagen, bringen Beute zum Rathaus, jagen weiter
+          Reh – Jäger schießen mit dem Bogen, holen die Beute, bringen sie zum Rathaus
           Baustelle – Arbeiter bauen weiter     Rechtsklick Boden – hinlaufen
           Knöpfe „Gold abbauen“ / „Holz fällen“ / „Jagen“ – nächstes Ziel automatisch
           Gebäude ausgewählt + Rechtsklick – Sammelpunkt setzen
@@ -440,7 +440,8 @@ Befehle (Einheit wählen, dann Ziel anklicken – links oder rechts):
 Bauen:    Arbeiter auswählen → Gebäude-Knopf → Linksklick platzieren
           R – drehen   Shift – mehrere bauen   Rechtsklick / Esc – abbrechen
 
-Rathaus bildet Arbeiter aus, die Waffenschmiede Krieger.
+Rathaus bildet Holzfäller, Goldgräber und Jäger aus, die Waffenschmiede Krieger.
+Zwischen Gebäuden müssen 5 m frei bleiben.
 Wohnhäuser erhöhen die Bevölkerungsgrenze. Kosten sind Platzhalter.
 
 F5 – Speichern   F9 – Laden   F11 – Vollbild an/aus   F1 – Hilfe schließen"""

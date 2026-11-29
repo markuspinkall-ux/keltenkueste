@@ -83,6 +83,8 @@ func damage(n: int, attacker: Node3D) -> void:
 		return
 	hp -= n
 	_killer = attacker
+	if type == "reh":
+		world.float_text(global_position + Vector3.UP * 2.2, "Treffer!", Color(1, 0.85, 0.6))
 	if hp <= 0:
 		_die()
 	elif type == "reh":
@@ -94,15 +96,21 @@ func _die() -> void:
 	state = S.DEAD
 	set_selected(false)
 	world.on_animal_died(self)
+	var by_hunter: bool = type == "reh" and _killer != null and is_instance_valid(_killer) and _killer.get("hunting") == true
 	if type == "reh":
-		if _killer != null and is_instance_valid(_killer) and _killer.has_method("on_kill"):
-			_killer.on_kill(40)
-			world.float_text(global_position + Vector3.UP * 2.5, "Erlegt! 40 Nahrung", Game.RES_COLORS["nahrung"])
-		else:
+		world.float_text(global_position + Vector3.UP * 2.5, "Erlegt!", Game.RES_COLORS["nahrung"])
+		if not by_hunter:
 			Game.add_res("nahrung", 40)
+	for m in anim_mats:
+		m.set_shader_parameter("walk_amount", 0.0)
 	var tw := create_tween()
 	tw.tween_property(pivot, "rotation:z", PI * 0.5, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(4.0)
+	pivot.position.y = 0.0
+	if by_hunter:
+		# Kadaver bleibt liegen, bis der Jäger ihn holt (spätestens nach 90 s weg)
+		tw.tween_interval(90.0)
+	else:
+		tw.tween_interval(4.0)
 	tw.tween_property(pivot, "position:y", -2.0, 3.0)
 	tw.tween_callback(queue_free)
 

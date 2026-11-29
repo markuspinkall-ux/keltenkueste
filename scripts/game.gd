@@ -27,7 +27,13 @@ const UNITS := {
 		"name": "Krieger", "model": "res://assets/models/units/krieger.glb",
 		"height": 2.65, "yaw": 0.0, "speed": 4.8, "hp": 140, "damage": 20,
 		"cost": {"nahrung": 60, "gold": 20}, "time": 14.0, "can_build": false, "gathers": "",
-		"desc": "Beschützt die Kolonie. Kann Wild jagen (Rechtsklick auf ein Reh) – bringt Nahrung.",
+		"desc": "Verteidigt die Kolonie und greift gegnerische Einheiten an (Gegner folgen in einer späteren Version).",
+	},
+	"jaeger": {
+		"name": "Jäger", "model": "res://assets/models/units/jaeger.glb",
+		"height": 2.45, "yaw": 0.0, "speed": 5.0, "hp": 70, "damage": 30, "range": 20.0,
+		"cost": {"nahrung": 40, "holz": 20}, "time": 12.0, "can_build": false, "gathers": "", "hunts": true,
+		"desc": "Jagt Rehe mit Pfeil und Bogen, holt die Beute und bringt sie zum Rathaus. Jagt danach selbstständig weiter.",
 	},
 }
 
@@ -38,7 +44,7 @@ const BUILDINGS := {
 	"rathaus": {
 		"name": "Rathaus", "model": "res://assets/models/buildings/rathaus.glb",
 		"fit": 13.0, "radius": 5.8, "yaw": 0.0, "cost": {"holz": 400, "gold": 200}, "time": 60.0,
-		"pop": 10, "deposit": ["holz", "gold", "nahrung"], "trains": ["holzfaeller", "goldgraeber"],
+		"pop": 10, "deposit": ["holz", "gold", "nahrung"], "trains": ["holzfaeller", "goldgraeber", "jaeger"],
 		"desc": "Herz der Kolonie. Lager für alle Rohstoffe, bildet Arbeiter aus. +10 Bevölkerung.",
 	},
 	"fachwerkhaus": {
@@ -74,6 +80,7 @@ const BUILDINGS := {
 		"trains": ["krieger"], "desc": "Bildet Krieger aus.",
 	},
 }
+const BUILDING_GAP := 5.0   # Mindestabstand zwischen Gebäuden (Meter)
 const BUILD_ORDER := ["fachwerkhaus", "fachwerkhof", "bauernhof", "holzlager", "saegewerk", "schmiede", "rathaus"]
 
 const RES_NAMES := {"holz": "Holz", "gold": "Gold", "nahrung": "Nahrung"}
@@ -82,7 +89,7 @@ const START_RES := {"holz": 250, "gold": 120, "nahrung": 200}
 
 const MODEL_PATHS := [
 	"res://assets/models/units/holzfaeller.glb", "res://assets/models/units/goldgraeber.glb",
-	"res://assets/models/units/krieger.glb", "res://assets/models/buildings/rathaus.glb",
+	"res://assets/models/units/krieger.glb", "res://assets/models/units/jaeger.glb", "res://assets/models/buildings/rathaus.glb",
 	"res://assets/models/buildings/fachwerkhaus.glb", "res://assets/models/buildings/fachwerkhof.glb",
 	"res://assets/models/buildings/bauernhof.glb", "res://assets/models/buildings/saegewerk.glb",
 	"res://assets/models/buildings/holzlager.glb", "res://assets/models/buildings/schmiede.glb",

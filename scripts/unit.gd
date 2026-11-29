@@ -6,14 +6,15 @@ extends Node3D
 ## Sobald ein GLB eine AnimationPlayer-Spur mit "idle"/"walk"/"work"/"attack"
 ## mitbringt, wird diese automatisch verwendet.
 
-enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK }
+enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK, SHOOT, TO_CARCASS, PICKUP }
 
 const CAPACITY := 20         # Menge pro Arbeitsgang
 const WORK_TIME := 20.0      # Sekunden Arbeit, dann zurück zum Lager
 const STATE_NAMES := {
 	S.IDLE: "Wartet", S.MOVE: "Unterwegs", S.TO_RESOURCE: "Geht zur Arbeit", S.GATHER: "Arbeitet",
 	S.IN_MINE: "In der Mine", S.TO_DEPOSIT: "Bringt Rohstoffe", S.TO_BUILD: "Geht zur Baustelle",
-	S.BUILD: "Baut", S.TO_ATTACK: "Jagt", S.ATTACK: "Kämpft",
+	S.BUILD: "Baut", S.TO_ATTACK: "Pirscht sich an", S.ATTACK: "Kämpft",
+	S.SHOOT: "Schießt", S.TO_CARCASS: "Holt die Beute", S.PICKUP: "Hebt die Beute auf",
 }
 
 var kind := "unit"
@@ -60,6 +61,15 @@ var carry_meat: MeshInstance3D
 var _status_t := 0.0
 var _last_t := 0.0
 var chop_sound: AudioStreamPlayer3D
+var bow_sound: AudioStreamPlayer3D
+var skel: Skeleton3D
+var bones := {}
+var aim_amt := 0.0
+var bend_amt := 0.0
+var recoil := 0.0
+var nock := 0.0
+var _progress_pos := Vector3.ZERO
+var _progress_t := 0.0
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -80,7 +90,11 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	model = Game.make_model(def.model, "y", def.height, def.yaw)
 	pivot.add_child(model)
 	anim_player = _find_anim(model)
-	if anim_player == null:
+	skel = _find_skel(model)
+	if skel:
+		for b in skel.get_bone_count():
+			bones[skel.get_bone_name(b).replace("mixamorig_", "")] = b
+	elif anim_player == null:
 		anim_mats = Game.apply_anim_shader(model, 0, {"tool_mode": 1 if t == "holzfaeller" else 0})
 
 	status_label = Label3D.new()
@@ -134,6 +148,13 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	carry_meat.visible = false
 	pivot.add_child(carry_meat)
 
+	if def.get("hunts", false):
+		bow_sound = AudioStreamPlayer3D.new()
+		bow_sound.stream = load("res://assets/audio/bogenschuss.ogg")
+		bow_sound.volume_db = -6.0
+		bow_sound.unit_size = 12.0
+		bow_sound.max_distance = 90.0
+		add_child(bow_sound)
 	if t == "holzfaeller":
 		chop_sound = AudioStreamPlayer3D.new()
 		chop_sound.stream = load("res://assets/audio/axthieb.ogg")
@@ -165,6 +186,16 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	add_child(chips)
 
 
+func _find_skel(n: Node) -> Skeleton3D:
+	if n is Skeleton3D:
+		return n
+	for c in n.get_children():
+		var r := _find_skel(c)
+		if r:
+			return r
+	return null
+
+
 func _find_anim(n: Node) -> AnimationPlayer:
 	if n is AnimationPlayer:
 		return n
@@ -187,7 +218,10 @@ func short_status() -> String:
 		S.IN_MINE: return "Gräbt Gold … %d s" % int(ceil(work_timer))
 		S.TO_DEPOSIT: return "Bringt %d %s" % [carry, Game.RES_NAMES.get(carry_type, "")]
 		S.TO_RESOURCE: return "Geht zur Arbeit"
-		S.TO_ATTACK: return "Jagt"
+		S.TO_ATTACK: return "Pirscht sich an"
+		S.SHOOT: return "Schießt"
+		S.TO_CARCASS: return "Holt die Beute"
+		S.PICKUP: return "Hebt Beute auf"
 		S.ATTACK: return "Kämpft"
 		S.BUILD: return "Baut"
 		S.TO_BUILD: return "Zur Baustelle"
@@ -244,7 +278,9 @@ func cmd_build(b: Node3D) -> bool:
 
 
 func cmd_attack(a: Node3D) -> bool:
-	if type != "krieger":
+	if a.kind == "animal" and not def.get("hunts", false):
+		return false
+	if a.kind != "animal" and type != "krieger":
 		return false
 	target_node = a
 	hunting = true
@@ -355,9 +391,52 @@ func _process(delta: float) -> void:
 		S.TO_ATTACK:
 			if not _valid(target_node) or target_node.dead:
 				_after_hunt()
+			elif def.get("hunts", false):
+				if _move_to(target_node.global_position, def.range * 0.85, delta, target_node):
+					state = S.SHOOT
+					work_timer = 0.0
+					nock = 1.0
 			elif _move_to(target_node.global_position, target_node.radius + 1.0, delta, target_node, 1.15):
 				state = S.ATTACK
 				work_timer = 0.5
+		S.SHOOT:
+			if not _valid(target_node):
+				_after_hunt()
+			elif target_node.dead:
+				state = S.TO_CARCASS
+			elif _flat_dist(target_node.global_position) > def.range:
+				state = S.TO_ATTACK
+			else:
+				# seitlich zum Ziel stellen: Bogenarm (lokal -X) zeigt auf das Reh
+				var d := target_node.global_position - global_position
+				rotation.y = lerp_angle(rotation.y, atan2(d.z, -d.x), clampf(8.0 * delta, 0.0, 1.0))
+				work_timer += delta
+				nock = maxf(nock - delta * 1.6, 0.0)
+				if work_timer >= 1.4:
+					work_timer = 0.0
+					nock = 1.0
+					recoil = 1.0
+					if bow_sound:
+						bow_sound.pitch_scale = randf_range(0.92, 1.08)
+						bow_sound.play()
+					var prey := target_node
+					var me := self
+					world.shoot_arrow(global_position + Vector3.UP * def.height * 0.75, prey, func():
+						if is_instance_valid(prey) and not prey.dead:
+							prey.damage(def.damage, me))
+		S.TO_CARCASS:
+			if not _valid(target_node):
+				_after_hunt()
+			elif _move_to(target_node.global_position, target_node.radius + 0.6, delta, target_node):
+				state = S.PICKUP
+				work_timer = 0.0
+		S.PICKUP:
+			work_timer += delta
+			if work_timer >= 1.6:
+				if _valid(target_node):
+					target_node.queue_free()
+				on_kill(40)
+				world.float_text(global_position + Vector3.UP * 3.0, "Beute: 40 Nahrung", Game.RES_COLORS["nahrung"])
 		S.ATTACK:
 			if not _valid(target_node) or target_node.dead:
 				_after_hunt()
@@ -488,6 +567,16 @@ func _move_to(dest: Vector3, stop_dist: float, delta: float, ignore: Node3D, spe
 		return false
 	stuck_t = maxf(stuck_t - delta, 0.0)
 	global_position = Vector3(np.x, h, np.z)
+	# Festhängen erkennen: kaum Fortschritt -> seitlich ausweichen
+	_progress_t += delta
+	if _progress_t > 1.2:
+		if global_position.distance_to(_progress_pos) < speed * 0.25:
+			var side := Vector3(-dir.z, 0.0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+			var jp := global_position + side * 1.5
+			if world.terrain.height_at(jp.x, jp.z) > Game.SEA_LEVEL + 0.3:
+				global_position = Vector3(jp.x, world.terrain.height_at(jp.x, jp.z), jp.z)
+		_progress_pos = global_position
+		_progress_t = 0.0
 	_face_dir = steer
 	rotation.y = lerp_angle(rotation.y, atan2(steer.x, steer.z), clampf(10.0 * delta, 0.0, 1.0))
 	moving = true
@@ -506,6 +595,9 @@ func _align_ring() -> void:
 
 # ------------------------------------------------------------------ Animation
 func _animate(delta: float) -> void:
+	if skel:
+		_animate_skeleton(delta)
+		return
 	if anim_player:
 		var want := "idle"
 		if moving:
@@ -566,3 +658,43 @@ func _animate(delta: float) -> void:
 		pivot.rotation.z = lerpf(pivot.rotation.z, sin(idle_t * 0.7) * 0.015, k)
 		pivot.position = pivot.position.lerp(Vector3.ZERO, k)
 		pivot.scale = Vector3(1.0, 1.0 + sin(idle_t * 2.1) * 0.012, 1.0)
+
+
+# ------------------------------------------------------------------ Skelett-Animation (Jäger)
+func _rot(bone: String, q: Quaternion) -> void:
+	if bones.has(bone):
+		skel.set_bone_pose_rotation(bones[bone], q)
+
+
+func _animate_skeleton(delta: float) -> void:
+	var f := clampf(8.0 * delta, 0.0, 1.0)
+	walk_amt = lerpf(walk_amt, 1.0 if moving else 0.0, f)
+	aim_amt = lerpf(aim_amt, 1.0 if state == S.SHOOT else 0.0, clampf(5.0 * delta, 0.0, 1.0))
+	bend_amt = lerpf(bend_amt, 1.0 if state == S.PICKUP else 0.0, clampf(5.0 * delta, 0.0, 1.0))
+	recoil = maxf(recoil - delta * 3.0, 0.0)
+	if moving:
+		phase += delta * speed * 1.7
+	idle_t += delta
+	var p := phase
+	var w := walk_amt
+	# Beine
+	var swing := sin(p) * 0.55 * w
+	_rot("LeftUpLeg", Quaternion(Vector3.RIGHT, -swing - bend_amt * 0.6))
+	_rot("RightUpLeg", Quaternion(Vector3.RIGHT, swing - bend_amt * 0.6))
+	_rot("LeftLeg", Quaternion(Vector3.RIGHT, (0.1 + 0.6 * maxf(0.0, sin(p + 1.3))) * w + bend_amt * 1.0))
+	_rot("RightLeg", Quaternion(Vector3.RIGHT, (0.1 + 0.6 * maxf(0.0, sin(p + 1.3 + PI))) * w + bend_amt * 1.0))
+	_rot("LeftFoot", Quaternion(Vector3.RIGHT, -bend_amt * 0.4))
+	_rot("RightFoot", Quaternion(Vector3.RIGHT, -bend_amt * 0.4))
+	# Oberkörper: atmen, beim Aufheben bücken
+	var breath := sin(idle_t * 2.0) * 0.02
+	_rot("Spine", Quaternion(Vector3.RIGHT, breath + bend_amt * 0.55 + 0.04 * w))
+	_rot("Spine1", Quaternion(Vector3.RIGHT, bend_amt * 0.35))
+	_rot("Head", Quaternion(Vector3.RIGHT, bend_amt * 0.3))
+	# Arme: Ruhepose des Modells = Bogen gespannt. Entspannt: Bogenarm bleibt (Bogen
+	# hängt senkrecht neben dem Körper), die Pfeilhand wird gesenkt.
+	var relax := 1.0 - aim_amt
+	var arm_swing := sin(p) * 0.18 * w * relax
+	_rot("RightArm", Quaternion(Vector3.RIGHT, arm_swing - bend_amt * 0.5))
+	_rot("LeftArm", Quaternion(Vector3.RIGHT, 1.25 * relax - arm_swing + nock * 0.35 * aim_amt - bend_amt * 0.3) * Quaternion(Vector3.UP, recoil * 0.35))
+	# Hüfte federt beim Gehen
+	pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25

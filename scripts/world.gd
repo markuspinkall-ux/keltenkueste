@@ -109,7 +109,7 @@ func _run_demo() -> void:
 	Game.res = {"holz": 2000, "gold": 1000, "nahrung": 1000}
 	var lj: Array = units.filter(func(u): return u.type == "holzfaeller")
 	var gg: Array = units.filter(func(u): return u.type == "goldgraeber")
-	var kr: Array = units.filter(func(u): return u.type == "krieger")
+	var kr: Array = units.filter(func(u): return u.type == "jaeger")
 	var tree := nearest_resource(terrain.start_pos, "holz", 400.0)
 	lj[0].cmd_gather(tree)
 	gg[0].cmd_gather(nearest_resource(terrain.start_pos, "gold", 400.0))
@@ -512,7 +512,7 @@ func _spawn_colony() -> void:
 		var q := p + Vector3(6.0 + i * 4.0, 0, 9.0 + sin(i * 0.8) * 1.5)
 		terrain.paint_dirt(q, 2.6, 0.7)
 	var front := p + Vector3(-2.5, 0, rh.radius + 4.0)
-	var types := ["holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "krieger", "krieger"]
+	var types := ["holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "krieger", "jaeger"]
 	for i in types.size():
 		var q := front + Vector3((i / 2) * 2.4, 0, (i % 2) * 2.4)
 		q.y = terrain.height_at(q.x, q.z)
@@ -652,6 +652,12 @@ func nearest_resource(p: Vector3, rtype: String, max_d: float) -> ResourceNode:
 	return best
 
 
+func shoot_arrow(from: Vector3, target: Node3D, on_hit: Callable) -> void:
+	var a: Node3D = load("res://scripts/arrow.gd").new()
+	add_child(a)
+	a.setup(from, target, on_hit)
+
+
 func nearest_prey(p: Vector3, max_d: float) -> Node3D:
 	var best: Node3D = null
 	var bd := max_d * max_d
@@ -668,7 +674,7 @@ func nearest_prey(p: Vector3, max_d: float) -> Node3D:
 func auto_work(kind: String) -> void:
 	var count := 0
 	for u in selected_units():
-		if kind == "jagen" and u.type == "krieger":
+		if kind == "jagen" and u.def.get("hunts", false):
 			var prey := nearest_prey(u.global_position, 200.0)
 			if prey:
 				u.cmd_attack(prey)
@@ -715,9 +721,9 @@ func action_for(target: Node3D) -> String:
 				if u.def.gathers == target.res_type:
 					return "Gold abbauen" if target.res_type == "gold" else "Holz fällen"
 		"animal":
-			if target.type == "reh":
+			if target.type == "reh" and not target.dead:
 				for u in su:
-					if u.type == "krieger":
+					if u.def.get("hunts", false):
 						return "Jagen"
 		"building":
 			if not target.complete:
@@ -770,7 +776,20 @@ func float_text(pos: Vector3, text: String, color: Color) -> void:
 	tw.chain().tween_callback(l.queue_free)
 
 
+var _follow := ""
+
+
 func _process(delta: float) -> void:
+	if _follow == "":
+		_follow = Game.user_arg("--follow=")
+		if _follow == "":
+			_follow = "-"
+	if _follow != "-":
+		for u in units:
+			if u.type == _follow:
+				rig.focus = rig.focus.lerp(u.global_position, 0.2)
+				rig.target_dist = 26.0
+				break
 	# Rahmen beenden, falls die Maustaste über dem HUD losgelassen wurde
 	if dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		dragging = false
@@ -1111,8 +1130,8 @@ func _placement_problem(type: String, p: Vector3) -> String:
 	if hmax - hmin > 3.2:
 		return "Gelände zu steil"
 	for b in buildings:
-		if Vector2(b.global_position.x - p.x, b.global_position.z - p.z).length() < b.radius + r + 1.0:
-			return "Platz ist belegt"
+		if Vector2(b.global_position.x - p.x, b.global_position.z - p.z).length() < b.radius + r + Game.BUILDING_GAP:
+			return "Zu nah an einem Gebäude – %d m Abstand lassen, damit Einheiten durchkommen" % int(Game.BUILDING_GAP)
 	for res in resources:
 		if Vector2(res.global_position.x - p.x, res.global_position.z - p.z).length() < res.radius + r * 0.85:
 			return "Bäume oder Mine im Weg"
