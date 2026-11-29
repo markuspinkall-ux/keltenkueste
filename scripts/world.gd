@@ -153,20 +153,11 @@ func _setup_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_exposure = 1.05
 	env.tonemap_white = 6.0
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.84)
-	env.fog_density = 0.0016
-	env.fog_sky_affect = 0.25
-	env.fog_height = 1.5
-	env.fog_height_density = 0.025
-	env.ssao_enabled = true
-	env.ssao_radius = 1.5
-	env.ssao_intensity = 1.6
-	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.04
+	env.fog_enabled = false
+	env.ssao_enabled = false
+	env.glow_enabled = false
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
+	env.adjustment_saturation = 0.92
 	env.adjustment_contrast = 1.04
 	we.environment = env
 	add_child(we)
@@ -181,7 +172,7 @@ func _setup_environment() -> void:
 	sun.directional_shadow_max_distance = 220.0
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
-	sun.shadow_blur = 1.2
+	sun.shadow_blur = 0.6
 	add_child(sun)
 
 

@@ -36,7 +36,7 @@ func setup(w: Node) -> void:
 	# --- Obere Leiste
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.custom_minimum_size.y = 44
+	top.custom_minimum_size.y = 32
 	top.add_theme_stylebox_override("panel", _box(PANEL_BG, 0, 0, 2, 0))
 	root.add_child(top)
 	var hb := HBoxContainer.new()
@@ -44,23 +44,23 @@ func setup(w: Node) -> void:
 	top.add_child(hb)
 	var title := Label.new()
 	title.text = "  Keltenküste"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 15)
 	title.add_theme_color_override("font_color", BORDER.lightened(0.3))
 	hb.add_child(title)
 	for r in ["holz", "gold", "nahrung"]:
 		var box := HBoxContainer.new()
 		var sw := ColorRect.new()
 		sw.color = Game.RES_COLORS[r]
-		sw.custom_minimum_size = Vector2(14, 14)
+		sw.custom_minimum_size = Vector2(10, 10)
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.add_child(sw)
 		var l := Label.new()
-		l.add_theme_font_size_override("font_size", 18)
+		l.add_theme_font_size_override("font_size", 14)
 		box.add_child(l)
 		hb.add_child(box)
 		res_labels[r] = l
 	pop_label = Label.new()
-	pop_label.add_theme_font_size_override("font_size", 18)
+	pop_label.add_theme_font_size_override("font_size", 14)
 	hb.add_child(pop_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -77,7 +77,7 @@ func setup(w: Node) -> void:
 	# --- Untere Leiste
 	var bottom := PanelContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_top = -214
+	bottom.offset_top = -150
 	bottom.add_theme_stylebox_override("panel", _box(PANEL_BG, 0, 2, 0, 0))
 	root.add_child(bottom)
 	var bh := HBoxContainer.new()
@@ -89,16 +89,16 @@ func setup(w: Node) -> void:
 	minimap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var info := VBoxContainer.new()
-	info.custom_minimum_size.x = 380
+	info.custom_minimum_size.x = 300
 	bh.add_child(info)
 	sel_title = Label.new()
-	sel_title.add_theme_font_size_override("font_size", 22)
+	sel_title.add_theme_font_size_override("font_size", 16)
 	sel_title.add_theme_color_override("font_color", BORDER.lightened(0.35))
 	info.add_child(sel_title)
 	sel_info = Label.new()
 	sel_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sel_info.custom_minimum_size.x = 380
-	sel_info.add_theme_font_size_override("font_size", 15)
+	sel_info.custom_minimum_size.x = 300
+	sel_info.add_theme_font_size_override("font_size", 12)
 	info.add_child(sel_info)
 
 	var sep := VSeparator.new()
@@ -107,18 +107,18 @@ func setup(w: Node) -> void:
 	act_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bh.add_child(act_box)
 	actions = GridContainer.new()
-	actions.columns = 4
-	actions.add_theme_constant_override("h_separation", 8)
-	actions.add_theme_constant_override("v_separation", 8)
+	actions.columns = 5
+	actions.add_theme_constant_override("h_separation", 5)
+	actions.add_theme_constant_override("v_separation", 5)
 	act_box.add_child(actions)
 
 	# --- Meldungen und Hinweise
 	msg_label = Label.new()
 	msg_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	msg_label.position.y = 58
+	msg_label.position.y = 42
 	msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	msg_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	msg_label.add_theme_font_size_override("font_size", 22)
+	msg_label.add_theme_font_size_override("font_size", 16)
 	msg_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	msg_label.add_theme_constant_override("outline_size", 6)
 	msg_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -126,18 +126,18 @@ func setup(w: Node) -> void:
 
 	hint_label = Label.new()
 	hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hint_label.offset_top = -246
-	hint_label.offset_bottom = -222
+	hint_label.offset_top = -176
+	hint_label.offset_bottom = -156
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hint_label.add_theme_font_size_override("font_size", 17)
+	hint_label.add_theme_font_size_override("font_size", 13)
 	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(hint_label)
 
 	hover_label = Label.new()
-	hover_label.add_theme_font_size_override("font_size", 15)
+	hover_label.add_theme_font_size_override("font_size", 12)
 	hover_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hover_label.add_theme_constant_override("outline_size", 5)
 	hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -167,17 +167,17 @@ func _box(bg: Color, l: int, t: int, b: int, r: int, border := BORDER) -> StyleB
 	s.border_width_top = t
 	s.border_width_bottom = b
 	s.border_width_right = r
-	s.content_margin_left = 12
-	s.content_margin_right = 12
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	s.content_margin_top = 4
+	s.content_margin_bottom = 4
 	return s
 
 
 func _make_theme() -> Theme:
 	var th := Theme.new()
 	th.set_color("font_color", "Label", TEXT)
-	th.set_font_size("font_size", "Label", 16)
+	th.set_font_size("font_size", "Label", 13)
 	var normal := _box(Color(0.25, 0.18, 0.1), 2, 2, 2, 2)
 	normal.set_corner_radius_all(4)
 	var hover := _box(Color(0.36, 0.26, 0.13), 2, 2, 2, 2, BORDER.lightened(0.3))
@@ -194,7 +194,7 @@ func _make_theme() -> Theme:
 	th.set_color("font_color", "Button", TEXT)
 	th.set_color("font_hover_color", "Button", Color(1, 0.95, 0.7))
 	th.set_color("font_disabled_color", "Button", Color(0.55, 0.5, 0.42))
-	th.set_font_size("font_size", "Button", 15)
+	th.set_font_size("font_size", "Button", 12)
 	var tip := _box(Color(0.1, 0.08, 0.05, 0.96), 1, 1, 1, 1)
 	th.set_stylebox("panel", "TooltipPanel", tip)
 	th.set_color("font_color", "TooltipLabel", TEXT)
@@ -297,7 +297,7 @@ func _add_action(text: String, tip: String, cb: Callable, cost := {}) -> void:
 	var b := Button.new()
 	b.text = text
 	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(150, 52)
+	b.custom_minimum_size = Vector2(118, 38)
 	b.pressed.connect(cb)
 	b.set_meta("cost", cost)
 	actions.add_child(b)
@@ -358,12 +358,26 @@ func _build_pause(root: Control) -> void:
 	var t := Label.new()
 	t.text = "Pause"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 28)
+	t.add_theme_font_size_override("font_size", 22)
 	vb.add_child(t)
+	var scale_row := HBoxContainer.new()
+	scale_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var minus := Button.new()
+	minus.text = " – "
+	minus.pressed.connect(func(): Game.set_ui_scale(Game.ui_scale - 0.1))
+	var lbl := Label.new()
+	lbl.text = "  UI-Größe  "
+	var plus := Button.new()
+	plus.text = " + "
+	plus.pressed.connect(func(): Game.set_ui_scale(Game.ui_scale + 0.1))
+	scale_row.add_child(minus)
+	scale_row.add_child(lbl)
+	scale_row.add_child(plus)
+	vb.add_child(scale_row)
 	for entry in [["Weiter", toggle_pause], ["Hauptmenü", _to_menu], ["Spiel beenden", func(): get_tree().quit()]]:
 		var b := Button.new()
 		b.text = entry[0]
-		b.custom_minimum_size = Vector2(260, 46)
+		b.custom_minimum_size = Vector2(220, 36)
 		b.pressed.connect(entry[1])
 		vb.add_child(b)
 
@@ -378,7 +392,7 @@ func _build_help(root: Control) -> void:
 	root.add_child(help_panel)
 	var l := Label.new()
 	l.text = HELP_TEXT
-	l.add_theme_font_size_override("font_size", 16)
+	l.add_theme_font_size_override("font_size", 13)
 	help_panel.add_child(l)
 
 

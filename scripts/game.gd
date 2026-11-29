@@ -104,6 +104,8 @@ var gulls: AudioStreamPlayer
 var gull_timer: Timer
 
 
+var ui_scale := 1.0
+const SETTINGS := "user://einstellungen.cfg"
 var _shots: Array = []   # Test-Screenshots: --shots=pfad@sekunden,...
 var _t := 0.0
 
@@ -112,6 +114,9 @@ func _ready() -> void:
 	_setup_input()
 	reset()
 	_setup_audio()
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS) == OK:
+		set_ui_scale(cfg.get_value("ui", "scale", 1.0), false)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			for part in a.substr(8).split(","):
@@ -133,6 +138,18 @@ func _process(delta: float) -> void:
 			" vram=", Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
 		if _shots.is_empty():
 			get_tree().quit()
+
+
+## Skaliert die gesamte Oberfläche (im Pausenmenü einstellbar, wird gespeichert).
+func set_ui_scale(v: float, save := true) -> void:
+	ui_scale = clampf(snappedf(v, 0.05), 0.6, 1.6)
+	get_window().content_scale_factor = ui_scale
+	if save:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS)
+		cfg.set_value("ui", "scale", ui_scale)
+		cfg.save(SETTINGS)
+		notify("UI-Größe: %d %%" % int(ui_scale * 100))
 
 
 func user_arg(prefix: String) -> String:

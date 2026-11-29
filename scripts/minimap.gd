@@ -9,7 +9,7 @@ var _drag := false
 func setup(w: Node) -> void:
 	world = w
 	tex = ImageTexture.create_from_image(world.terrain.make_minimap_image(256))
-	custom_minimum_size = Vector2(190, 190)
+	custom_minimum_size = Vector2(136, 136)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
