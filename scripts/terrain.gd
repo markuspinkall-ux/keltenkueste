@@ -27,6 +27,7 @@ var start_pos := Vector3.ZERO
 var start_h := 3.2
 var mine_spots: Array[Vector2] = []
 var circle_spot := Vector2.ZERO
+var _mine_h: Array = []
 
 
 func generate(seed_val: int) -> void:
@@ -50,6 +51,14 @@ func generate(seed_val: int) -> void:
 	start_pos = Vector3(coast_x(sz) - 40.0, start_h, sz)
 	mine_spots = [Vector2(start_pos.x - 62.0, start_pos.z - 70.0), Vector2(start_pos.x - 92.0, start_pos.z + 62.0)]
 	circle_spot = Vector2(start_pos.x - 30.0, start_pos.z + 118.0)
+	_mine_h = []
+	for m in mine_spots:
+		# Plateau etwas über dem höchsten Punkt der Umgebung
+		var top := -INF
+		for k in 12:
+			var a := TAU * k / 12.0
+			top = maxf(top, _base_height(m.x + cos(a) * 12.0, m.y + sin(a) * 12.0))
+		_mine_h.append(maxf(top, _base_height(m.x, m.y)) + 5.0)
 
 	heights.resize((N + 1) * (N + 1))
 	for j in N + 1:
@@ -70,6 +79,22 @@ func coast_x(z: float) -> float:
 
 
 func _height_fn(x: float, z: float) -> float:
+	var h := _base_height(x, z)
+	# Goldminen: ebenes Plateau auf einem Hügel, damit die Mine gerade steht
+	for i in mine_spots.size():
+		var dm := Vector2(x, z).distance_to(mine_spots[i])
+		h = lerpf(h, _mine_h[i], 1.0 - smoothstep(13.0, 32.0, dm))
+	# Hügel mit Steinkreis (flache Kuppe)
+	var dc := Vector2(x, z).distance_to(circle_spot)
+	var circle_h := maxf(h, 9.0)
+	h = lerpf(h, circle_h, 1.0 - smoothstep(14.0, 34.0, dc))
+	# Siedlungsplatz einebnen
+	var ds := Vector2(x, z).distance_to(Vector2(start_pos.x, start_pos.z))
+	h = lerpf(h, start_h + n_detail.get_noise_2d(x, z) * 0.15, 1.0 - smoothstep(32.0, 58.0, ds))
+	return h
+
+
+func _base_height(x: float, z: float) -> float:
 	var inland := coast_x(z) - x
 	var hills := n_hills.get_noise_2d(x, z) * 0.5 + 0.5
 	var detail := n_detail.get_noise_2d(x, z)
@@ -88,18 +113,6 @@ func _height_fn(x: float, z: float) -> float:
 	# Berge im Westen als Kartenrand
 	h += smoothstep(-115.0, -215.0, x) * (26.0 + hills * 24.0)
 
-	# Hügel mit Goldminen
-	for m in mine_spots:
-		var d2 := Vector2(x, z).distance_squared_to(m)
-		h += 9.0 * exp(-d2 / (2.0 * 15.0 * 15.0))
-	# Hügel mit Steinkreis (flache Kuppe)
-	var dc := Vector2(x, z).distance_to(circle_spot)
-	var circle_h := maxf(h, 9.0)
-	h = lerpf(h, circle_h, 1.0 - smoothstep(14.0, 34.0, dc))
-
-	# Siedlungsplatz einebnen
-	var ds := Vector2(x, z).distance_to(Vector2(start_pos.x, start_pos.z))
-	h = lerpf(h, start_h + detail * 0.15, 1.0 - smoothstep(32.0, 58.0, ds))
 	return h
 
 

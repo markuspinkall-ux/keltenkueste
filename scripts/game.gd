@@ -310,6 +310,38 @@ func apply_anim_shader(model: Node, body: int, params := {}) -> Array:
 	return mats
 
 
+## Stammesfarben (Dächer). Spieler = Kirschrot, Gegner bekommen später eigene.
+const TRIBE_COLORS := {
+	"spieler": Color(0.58, 0.09, 0.11),   # Kirschrot
+	"gegner_blau": Color(0.14, 0.26, 0.58),
+	"gegner_gruen": Color(0.16, 0.42, 0.2),
+}
+
+
+func apply_building_shader(model: Node, tribe := "spieler", params := {}) -> void:
+	var shader: Shader = get_meta("bld_shader") if has_meta("bld_shader") else null
+	if shader == null:
+		shader = load("res://shaders/building.gdshader")
+		set_meta("bld_shader", shader)
+	for mi in _meshes(model):
+		if mi.mesh == null:
+			continue
+		var src := mi.mesh.surface_get_material(0) as BaseMaterial3D
+		var m := ShaderMaterial.new()
+		m.shader = shader
+		if src:
+			m.set_shader_parameter("albedo_tex", src.albedo_texture)
+			if src.roughness_texture:
+				m.set_shader_parameter("rough_tex", src.roughness_texture)
+		var ab: AABB = mi.mesh.get_aabb()
+		m.set_shader_parameter("aabb_min", ab.position)
+		m.set_shader_parameter("aabb_size", ab.size)
+		m.set_shader_parameter("team_color", TRIBE_COLORS.get(tribe, TRIBE_COLORS["spieler"]))
+		for k in params:
+			m.set_shader_parameter(k, params[k])
+		mi.material_override = m
+
+
 func set_shadow(n: Node, on: bool) -> void:
 	for mi in _meshes(n):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

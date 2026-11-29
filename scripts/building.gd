@@ -24,6 +24,7 @@ var train_progress := 0.0
 var prod_timer := 0.0
 var rally := Vector3.ZERO
 var has_rally := false
+var tribe := "spieler"
 
 
 func setup(w: Node, t: String, pos: Vector3, yaw: float, built: bool) -> void:
@@ -38,6 +39,7 @@ func setup(w: Node, t: String, pos: Vector3, yaw: float, built: bool) -> void:
 	model_root = Node3D.new()
 	add_child(model_root)
 	model = Game.make_model(def.model, "xz", def.fit, def.yaw)
+	Game.apply_building_shader(model, tribe)
 	model_root.add_child(model)
 	model.position.y = -0.35   # leicht einsinken lassen gegen Schweben
 	model_h = (model.get_meta("size") as Vector3).y

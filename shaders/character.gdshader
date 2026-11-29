@@ -58,10 +58,6 @@ void vertex() {
 		float dy = v.y - hip_y;
 		v.z += -dy * sin(a);
 		v.y += max(0.0, sin(walk_phase) * pair) * walk_amount * legw * h * 0.04;
-		// Kopf beim Grasen senken
-		float head = smoothstep(0.25, 0.45, sz) * smoothstep(hip_y, hip_y + h * 0.2, v.y);
-		v.y -= head * work_amount * h * 0.22;
-		v.z += head * work_amount * h * 0.08;
 	}
 	VERTEX = v;
 }

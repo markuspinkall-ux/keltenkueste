@@ -155,7 +155,8 @@ func _process(delta: float) -> void:
 		S.GRAZE:
 			timer -= delta
 			# Kopf senken = nach vorn neigen
-			pivot.rotation.x = lerpf(pivot.rotation.x, 0.0, k)
+			# Grasen: ganzes Tier leicht nach vorn neigen (keine Verformung)
+			pivot.rotation.x = lerpf(pivot.rotation.x, 0.07, k * 0.5)
 			pivot.position.y = lerpf(pivot.position.y, 0.0, k)
 			if timer <= 0.0:
 				_pick_wander()
@@ -180,7 +181,6 @@ func _process(delta: float) -> void:
 	for m in anim_mats:
 		m.set_shader_parameter("walk_phase", phase)
 		m.set_shader_parameter("walk_amount", walk_amt)
-		m.set_shader_parameter("work_amount", graze_amt)
 	if selected:
 		ring.global_position = global_position + Vector3.UP * 0.12
 
