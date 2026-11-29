@@ -58,6 +58,8 @@ var hunting := false
 var status_label: Label3D
 var carry_meat: MeshInstance3D
 var _status_t := 0.0
+var _last_t := 0.0
+var chop_sound: AudioStreamPlayer3D
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -79,7 +81,7 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	pivot.add_child(model)
 	anim_player = _find_anim(model)
 	if anim_player == null:
-		anim_mats = Game.apply_anim_shader(model, 0)
+		anim_mats = Game.apply_anim_shader(model, 0, {"tool_mode": 1 if t == "holzfaeller" else 0})
 
 	status_label = Label3D.new()
 	status_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -131,6 +133,14 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	carry_meat.position = Vector3(0.0, def.height * 0.75, -0.25)
 	carry_meat.visible = false
 	pivot.add_child(carry_meat)
+
+	if t == "holzfaeller":
+		chop_sound = AudioStreamPlayer3D.new()
+		chop_sound.stream = load("res://assets/audio/axthieb.ogg")
+		chop_sound.volume_db = -4.0
+		chop_sound.unit_size = 12.0
+		chop_sound.max_distance = 90.0
+		add_child(chop_sound)
 
 	chips = CPUParticles3D.new()
 	chips.emitting = false
@@ -530,22 +540,26 @@ func _animate(delta: float) -> void:
 		pivot.rotation.x = lerpf(pivot.rotation.x, 0.05, k)
 		pivot.scale = pivot.scale.lerp(Vector3(1.0, 0.97 + bob * 0.04, 1.0), k)
 	elif working:
-		var rate := 4.2 if state != S.ATTACK else 6.0
+		var rate := TAU * 0.95 if type == "holzfaeller" else (4.2 if state != S.ATTACK else 6.0)
 		phase += delta * rate
 		var s := sin(phase)
 		var swing := maxf(0.0, s)
-		var lean := 0.03 + pow(swing, 2.0) * 0.12
+		var lean := 0.0 if type == "holzfaeller" else 0.03 + pow(swing, 2.0) * 0.12
 		pivot.rotation.x = lean
 		pivot.rotation.z = lerpf(pivot.rotation.z, 0.0, k)
 		pivot.position.y = 0.0
 		pivot.position.z = (swing * 0.18) if state == S.ATTACK else 0.0
 		pivot.scale = Vector3(1.0 + swing * 0.03, 1.0 - swing * 0.04, 1.0)
-		# Treffer am Ende des Schwungs
-		if _last_swing > 0.0 and s <= 0.0 and state in [S.GATHER, S.BUILD]:
+		# Treffer im Moment des Zuschlagens
+		var tt := fposmod(phase, TAU) / TAU
+		if _last_t < 0.72 and tt >= 0.72 and state in [S.GATHER, S.BUILD]:
 			chips.restart()
+			if chop_sound and state == S.GATHER:
+				chop_sound.pitch_scale = randf_range(0.9, 1.1)
+				chop_sound.play()
 			if state == S.GATHER and _valid(target_node) and target_node.has_method("shake"):
 				target_node.shake()
-		_last_swing = s
+		_last_t = tt
 	else:
 		idle_t += delta
 		pivot.rotation.x = lerpf(pivot.rotation.x, 0.0, k)

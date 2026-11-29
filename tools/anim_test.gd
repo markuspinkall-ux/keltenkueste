@@ -6,16 +6,16 @@ func _initialize():
 	var game = get_root().get_node_or_null("Game")
 	if game == null:
 		game = load("res://scripts/game.gd").new()
-	var models := ["res://assets/models/units/holzfaeller.glb", "res://assets/models/units/goldgraeber.glb", "res://assets/models/units/krieger.glb", "res://assets/models/animals/reh.glb"]
-	var poses := [[PI*0.5, 1.0, 0.0, 0.0], [-PI*0.5, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 1.0, 1.0]]
+	var models := ["res://assets/models/units/holzfaeller.glb", "res://assets/models/units/holzfaeller.glb"]
+	var poses := [[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 1.0, 0.5], [0.0, 0.0, 1.0, 1.0]]
 	for i in models.size():
 		for j in poses.size():
 			var inst: Node3D = load(models[i]).instantiate()
 			inst.position = Vector3(j * 1.2 - 1.8, 1.5 - i * 1.15, 0)
-			inst.rotation.y = deg_to_rad(70)
+			inst.rotation.y = deg_to_rad(90 if i == 0 else 20)
 			root.add_child(inst)
-			var body := 1 if i == 3 else 0
-			for m in game.apply_anim_shader(inst, body, {"hip": 0.42 if body == 1 else 0.47}):
+			var body := 0
+			for m in game.apply_anim_shader(inst, body, {"tool_mode": 1}):
 				m.set_shader_parameter("walk_phase", poses[j][0])
 				m.set_shader_parameter("walk_amount", poses[j][1])
 				m.set_shader_parameter("work_amount", poses[j][2])

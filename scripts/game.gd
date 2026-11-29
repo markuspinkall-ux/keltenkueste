@@ -105,6 +105,8 @@ var gull_timer: Timer
 
 
 var ui_scale := 1.0
+const SAVE_PATH := "user://spielstand.json"
+var pending_load := false
 const SETTINGS := "user://einstellungen.cfg"
 var _shots: Array = []   # Test-Screenshots: --shots=pfad@sekunden,...
 var _t := 0.0
@@ -150,6 +152,10 @@ func set_ui_scale(v: float, save := true) -> void:
 		cfg.set_value("ui", "scale", ui_scale)
 		cfg.save(SETTINGS)
 		notify("UI-Größe: %d %%" % int(ui_scale * 100))
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
 
 
 func user_arg(prefix: String) -> String:

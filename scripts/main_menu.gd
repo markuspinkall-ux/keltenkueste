@@ -53,7 +53,11 @@ func _ready() -> void:
 	menu_box = VBoxContainer.new()
 	menu_box.add_theme_constant_override("separation", 12)
 	vb.add_child(menu_box)
-	for entry in [["Neue Kolonie gründen", _start], ["Steuerung", _toggle_help], ["Beenden", func(): get_tree().quit()]]:
+	var entries := [["Neue Kolonie gründen", _start]]
+	if Game.has_save():
+		entries.append(["Spiel laden", func(): Game.pending_load = true; _start()])
+	entries.append_array([["Steuerung", _toggle_help], ["Beenden", func(): get_tree().quit()]])
+	for entry in entries:
 		var b := Button.new()
 		b.text = entry[0]
 		b.custom_minimum_size = Vector2(340, 54)

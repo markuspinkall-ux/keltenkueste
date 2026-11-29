@@ -55,6 +55,17 @@ func take(n: int) -> int:
 	return got
 
 
+## Für das Laden eines Spielstands: Vorrat setzen, ggf. sofort als Stumpf.
+func set_amount(a: int) -> void:
+	amount = a
+	if amount <= 0 and not depleted:
+		depleted = true
+		world.on_resource_depleted(self)
+		if res_type == "holz":
+			model.queue_free()
+			add_child(Game.make_model("res://assets/models/nature/baumstamm.glb", "xz", 1.6, randf() * 360.0, 120.0))
+
+
 func shake() -> void:
 	_shake = 1.0
 

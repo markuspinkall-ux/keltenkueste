@@ -17,6 +17,7 @@ var animals: Array = []
 var blockers: Array = []       # Deko-Hindernisse (Felsen, Bäche, Menhire)
 var decorations: Array = []    # alles, was nach dem Einebnen neu aufs Terrain gesetzt wird
 var selected: Array = []
+var resource_list: Array = []   # alle Rohstoffquellen in fester Reihenfolge (für Spielstände)
 var _obstacles: Array = []
 var _obstacles_dirty := true
 
@@ -84,10 +85,23 @@ func _ready() -> void:
 		rig.target_dist = float(c[2])
 		rig.yaw = deg_to_rad(float(c[3]))
 		rig.focus.y = terrain.height_at(float(c[0]), float(c[1]))
+	var loaded := false
+	if Game.pending_load:
+		Game.pending_load = false
+		load_game()
+		loaded = true
 	if OS.get_cmdline_user_args().has("--nohud"):
 		hud.visible = false
-	if Game.user_arg("--demo") != "" or OS.get_cmdline_user_args().has("--demo"):
+	if not loaded and OS.get_cmdline_user_args().has("--demo"):
 		_run_demo.call_deferred()
+	if not loaded and OS.get_cmdline_user_args().has("--savetest"):
+		get_tree().create_timer(1.5).timeout.connect(func():
+			print("TEST vorher: Gebaeude=", buildings.size(), " Einheiten=", units.size(), " Holz=", Game.res.holz)
+			save_game()
+			reload_with_save())
+	if loaded:
+		print("TEST nachher: Gebaeude=", buildings.size(), " Einheiten=", units.size(), " Holz=", Game.res.holz,
+			" gefaellt=", resource_list.filter(func(r): return r.depleted).size())
 
 
 ## Testablauf: Arbeiter losschicken, Gebäude bauen, Krieger jagen lassen.
@@ -237,6 +251,7 @@ func _spawn_nature() -> void:
 		add_child(r)
 		r.setup(self, "gold", mdl, 1500, 6.5, "Goldmine")
 		resources.append(r)
+		resource_list.append(r)
 		decorations.append(r)
 		terrain.paint_dirt(r.position, 11.0, 0.8)
 
@@ -272,6 +287,7 @@ func _spawn_nature() -> void:
 			var mdl2 := Game.make_model("res://assets/models/nature/baum_weiss.glb", "y", 12.0 * sc, 0.0, 260.0)
 			tr.setup(self, "holz", mdl2, 120, 1.3 * sc, "Weißer Blütenbaum")
 		resources.append(tr)
+		resource_list.append(tr)
 		decorations.append(tr)
 
 	# --- Felsbrocken
@@ -907,6 +923,10 @@ func _unhandled_input(event: InputEvent) -> void:
 						break
 			KEY_F1:
 				hud.toggle_help()
+			KEY_F5:
+				save_game()
+			KEY_F9:
+				reload_with_save()
 			KEY_F11:
 				var w := get_window()
 				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else Window.MODE_FULLSCREEN
@@ -1124,6 +1144,7 @@ func _try_place(keep: bool) -> void:
 	_resnap(p, d.radius + 10.0)
 	p.y = avg
 	var b := spawn_building(build_type, p, ghost_yaw, false)
+	b.ground_h = avg
 	var builders := selected_units().filter(func(u): return u.def.can_build)
 	for u in builders:
 		u.cmd_build(b)
@@ -1144,3 +1165,154 @@ func _resnap(p: Vector3, r: float) -> void:
 			var sink: float = n.get_meta("sink", 0.0) if n.has_meta("sink") else 0.0
 			np.y = terrain.height_at(np.x, np.z) - sink
 			n.global_position = np
+
+
+# ====================================================================== Spielstand
+func _v3(v: Vector3) -> Array:
+	return [v.x, v.y, v.z]
+
+
+func _a3(a: Array) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+
+func save_game() -> void:
+	var d := {"version": 1, "res": Game.res.duplicate(),
+		"camera": {"focus": _v3(rig.focus), "yaw": rig.yaw, "dist": rig.target_dist}}
+	var bl := []
+	for b in buildings:
+		bl.append({"type": b.type, "pos": _v3(b.global_position), "yaw": b.rotation.y, "complete": b.complete,
+			"progress": b.progress, "queue": b.queue.duplicate(), "train": b.train_progress,
+			"rally": _v3(b.rally), "has_rally": b.has_rally, "ground_h": b.ground_h})
+	d["buildings"] = bl
+	var ul := []
+	for u in units:
+		var job := ""
+		var target = null
+		if u.hunting:
+			job = "hunt"
+		elif u.state in [Unit.S.TO_RESOURCE, Unit.S.GATHER, Unit.S.IN_MINE, Unit.S.TO_DEPOSIT] and u.last_resource != null and is_instance_valid(u.last_resource):
+			job = "gather"
+			target = resource_list.find(u.last_resource)
+		elif u.state in [Unit.S.TO_BUILD, Unit.S.BUILD] and is_instance_valid(u.target_node):
+			job = "build"
+			target = buildings.find(u.target_node)
+		elif u.state == Unit.S.MOVE:
+			job = "move"
+			target = _v3(u.target_pos)
+		var pos: Vector3 = u.global_position
+		if u.state == Unit.S.IN_MINE and is_instance_valid(u.target_node):
+			pos = u.target_node.global_position + (pos - u.target_node.global_position).normalized() * (u.target_node.radius + 1.0)
+		ul.append({"type": u.type, "pos": _v3(pos), "rot": u.rotation.y, "hp": u.hp,
+			"carry": u.carry, "carry_type": u.carry_type, "job": job, "target": target})
+	d["units"] = ul
+	var amounts := []
+	for r in resource_list:
+		amounts.append(r.amount)
+	d["resources"] = amounts
+	var deer := []
+	for a in animals:
+		if a.type == "reh" and not a.dead:
+			deer.append([a.global_position.x, a.global_position.z])
+	d["deer"] = deer
+	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		Game.notify("Speichern fehlgeschlagen!")
+		return
+	f.store_string(JSON.stringify(d))
+	Game.notify("Spiel gespeichert.")
+
+
+func reload_with_save() -> void:
+	if not Game.has_save():
+		Game.notify("Kein Spielstand vorhanden.")
+		return
+	Game.pending_load = true
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/world.tscn")
+
+
+func load_game() -> void:
+	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) != TYPE_DICTIONARY:
+		Game.notify("Spielstand ist beschädigt.")
+		return
+	# Startkolonie entfernen
+	for u in units:
+		u.queue_free()
+	units = []
+	for b in buildings:
+		b.queue_free()
+	buildings = []
+	Game.pop_cap = 0
+	for k in d.res:
+		Game.res[k] = int(d.res[k])
+	# Gelände wie beim Bauen einebnen (einmal neu aufbauen)
+	for bd in d.buildings:
+		if bd.ground_h != null:
+			var r: float = Game.BUILDINGS[bd.type].radius
+			terrain.flatten(_a3(bd.pos), r + 1.0, float(bd.ground_h), false)
+			terrain.paint_dirt(_a3(bd.pos), r + 3.5, 1.0)
+	terrain.rebuild()
+	_resnap(terrain.start_pos, 1000.0)
+	for bd in d.buildings:
+		var b := spawn_building(bd.type, _a3(bd.pos), float(bd.yaw), bool(bd.complete))
+		b.ground_h = bd.ground_h
+		if not b.complete:
+			b.progress = float(bd.progress)
+			b._update_construction()
+		for q in bd.queue:
+			b.queue.append(str(q))
+		b.train_progress = float(bd.train)
+		b.rally = _a3(bd.rally)
+		b.has_rally = bool(bd.has_rally)
+	var amounts: Array = d.resources
+	for i in mini(amounts.size(), resource_list.size()):
+		resource_list[i].set_amount(int(amounts[i]))
+	for a in animals.duplicate():
+		if a.type == "reh":
+			animals.erase(a)
+			a.queue_free()
+	for p in d.deer:
+		_spawn_deer(Vector3(p[0], 0, p[1]))
+	for ud in d.units:
+		var pos := _a3(ud.pos)
+		pos.y = terrain.height_at(pos.x, pos.z)
+		var u := spawn_unit(ud.type, pos)
+		u.rotation.y = float(ud.rot)
+		u.hp = int(ud.hp)
+		u.carry = int(ud.carry)
+		u.carry_type = str(ud.carry_type)
+		u._update_carry()
+		match str(ud.job):
+			"hunt":
+				u.hunting = true
+				if u.carry > 0:
+					u.state = Unit.S.TO_DEPOSIT
+				else:
+					u._find_new_prey()
+			"gather":
+				var idx := int(ud.target)
+				if idx >= 0 and idx < resource_list.size():
+					var keep := u.carry
+					u.cmd_gather(resource_list[idx])
+					u.carry = keep
+					u._update_carry()
+					if u.carry > 0:
+						u.state = Unit.S.TO_DEPOSIT
+			"build":
+				var bi := int(ud.target)
+				if bi >= 0 and bi < buildings.size():
+					u.cmd_build(buildings[bi])
+			"move":
+				u.cmd_move(_a3(ud.target))
+	rig.center_on(_a3(d.camera.focus))
+	rig.yaw = float(d.camera.yaw)
+	rig.target_dist = float(d.camera.dist)
+	rig.dist = rig.target_dist
+	_obstacles_dirty = true
+	Game.resources_changed.emit()
+	Game.notify("Spielstand geladen.")

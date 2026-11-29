@@ -25,6 +25,7 @@ var prod_timer := 0.0
 var rally := Vector3.ZERO
 var has_rally := false
 var tribe := "spieler"
+var ground_h = null   # Höhe des eingeebneten Baugrunds (für Spielstände)
 
 
 func setup(w: Node, t: String, pos: Vector3, yaw: float, built: bool) -> void:

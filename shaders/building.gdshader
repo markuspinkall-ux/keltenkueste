@@ -9,7 +9,7 @@ uniform vec3 team_color : source_color = vec3(0.62, 0.11, 0.12);
 uniform vec3 aabb_min = vec3(-0.5);
 uniform vec3 aabb_size = vec3(1.0);
 uniform float roof_start = 0.38;  // ab dieser Höhe (Anteil) kann Dach sein
-uniform float roof_slope = 0.35;  // Normalen-Y ab der eine Fläche als Dach gilt
+uniform float roof_slope = 0.3;   // Normalen-Y ab der eine Fläche als Dach gilt
 uniform float strength = 1.0;
 
 varying float hnorm;
@@ -27,10 +27,11 @@ void fragment() {
 	// Weiße/helle Flächen (Putz, Schnee) und sehr dunkle nicht einfärben
 	float l = dot(col, vec3(0.299, 0.587, 0.114));
 	float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
-	float paintable = smoothstep(0.98, 0.9, l) * smoothstep(0.02, 0.07, l);
+	float paintable = smoothstep(0.98, 0.9, l);
 	float m = up * high * paintable * strength;
 	// Helligkeitsdetail behalten, Farbton durch Teamfarbe ersetzen
-	vec3 tinted = team_color * (0.3 + l * 1.25);
+	// Helligkeit relativ zum mittleren Dachton -> gleichmäßiges Rot, dunkle Bretter werden dunkelrot
+	vec3 tinted = team_color * clamp(l / 0.4, 0.5, 1.05);
 	ALBEDO = mix(col, tinted, m);
 	ROUGHNESS = texture(rough_tex, UV).g;
 	METALLIC = 0.0;

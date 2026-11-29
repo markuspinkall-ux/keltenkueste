@@ -182,7 +182,7 @@ func raycast(from: Vector3, dir: Vector3, max_dist := 1500.0) -> Variant:
 
 
 # ------------------------------------------------------------------ Veränderung
-func flatten(center: Vector3, radius: float, target_h: float) -> void:
+func flatten(center: Vector3, radius: float, target_h: float, rebuild := true) -> void:
 	var outer := radius + 6.0
 	var i0 := int(floor((center.x - outer + HALF) / CELL))
 	var i1 := int(ceil((center.x + outer + HALF) / CELL))
@@ -197,6 +197,11 @@ func flatten(center: Vector3, radius: float, target_h: float) -> void:
 			if w > 0.0:
 				var idx := j * (N + 1) + i
 				heights[idx] = lerpf(heights[idx], target_h, w)
+	if rebuild:
+		_build_mesh()
+
+
+func rebuild() -> void:
 	_build_mesh()
 
 

@@ -398,7 +398,7 @@ func _build_pause(root: Control) -> void:
 	scale_row.add_child(lbl)
 	scale_row.add_child(plus)
 	vb.add_child(scale_row)
-	for entry in [["Weiter", toggle_pause], ["Hauptmenü", _to_menu], ["Spiel beenden", func(): get_tree().quit()]]:
+	for entry in [["Weiter", toggle_pause], ["Speichern (F5)", func(): world.save_game(); toggle_pause()], ["Laden (F9)", world.reload_with_save], ["Hauptmenü", _to_menu], ["Spiel beenden", func(): get_tree().quit()]]:
 		var b := Button.new()
 		b.text = entry[0]
 		b.custom_minimum_size = Vector2(220, 36)
@@ -443,7 +443,7 @@ Bauen:    Arbeiter auswählen → Gebäude-Knopf → Linksklick platzieren
 Rathaus bildet Arbeiter aus, die Waffenschmiede Krieger.
 Wohnhäuser erhöhen die Bevölkerungsgrenze. Kosten sind Platzhalter.
 
-F11 – Vollbild an/aus     F1 – Hilfe schließen"""
+F5 – Speichern   F9 – Laden   F11 – Vollbild an/aus   F1 – Hilfe schließen"""
 
 
 func _unhandled_input(event: InputEvent) -> void:

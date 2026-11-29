@@ -14,6 +14,8 @@ uniform float work_amount = 0.0;
 uniform float work_swing = 0.0;  // 0 = ausgeholt, 1 = zugeschlagen
 uniform float hip = 0.47;        // Hüfthöhe (Anteil der Modellhöhe)
 uniform float shoulder = 0.78;   // Schulterhöhe
+uniform int tool_mode = 0;        // 1 = Werkzeug in der rechten Hand schwingen (Axt)
+uniform float tool_x = 0.12;
 uniform float arm_x = 0.24;      // ab diesem seitlichen Abstand zählt ein Vertex zum Arm
 
 void vertex() {
@@ -43,13 +45,24 @@ void vertex() {
 		float swing_walk = -sin(walk_phase) * 0.5 * walk_amount * sign(sx);
 		float swing_work = mix(0.8, 0.0, work_swing) * work_amount;
 		float b = (swing_walk + swing_work) * armw;
+		if (tool_mode == 1) { b = swing_walk * armw; }
 		float ady = v.y - sh_y;
 		float adz = v.z - c.z;
 		v.y = sh_y + ady * cos(b) + adz * sin(b);
 		v.z = c.z - ady * sin(b) + adz * cos(b);
-		// Oberkörper beim Zuschlagen leicht mitnehmen
-		float torso = smoothstep(hip_y, aabb_min.y + h, v.y);
-		v.z += torso * work_amount * (work_swing - 0.4) * h * 0.08;
+		if (tool_mode == 1) {
+			// Axthieb: ganzer Oberkörper samt Axt kippt um die Hüfte – erst zurück, dann weit nach vorn
+			float uw = smoothstep(hip_y - h * 0.02, hip_y + h * 0.12, v.y);
+			float chop = mix(0.32, -0.95, work_swing) * work_amount * uw;
+			float py = v.y - hip_y;
+			float pz = v.z - c.z;
+			v.y = hip_y + py * cos(chop) + pz * sin(chop);
+			v.z = c.z - py * sin(chop) + pz * cos(chop);
+		} else {
+			// Oberkörper beim Zuschlagen leicht mitnehmen
+			float torso = smoothstep(hip_y, aabb_min.y + h, v.y);
+			v.z += torso * work_amount * (work_swing - 0.4) * h * 0.08;
+		}
 	} else {
 		// Vierbeiner: diagonale Beinpaare (Kreuzgang)
 		float legw = 1.0 - smoothstep(hip_y - h * 0.08, hip_y, v.y);
