@@ -12,6 +12,8 @@ var target_dist := 42.0
 var bounds := 160.0
 var edge_scroll := true
 var _rotating := false
+var _mouse_seen := false
+var _lift := 0.0
 
 const MIN_DIST := 14.0
 const MAX_DIST := 120.0
@@ -32,7 +34,7 @@ func center_on(p: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	var move := Vector2(Input.get_axis("cam_left", "cam_right"), Input.get_axis("cam_up", "cam_down"))
-	if edge_scroll and DisplayServer.window_is_focused() and not _rotating:
+	if edge_scroll and _mouse_seen and DisplayServer.window_is_focused() and not _rotating:
 		var vp := get_viewport()
 		var mp := vp.get_mouse_position()
 		var vs := vp.get_visible_rect().size
@@ -64,8 +66,22 @@ func _process(delta: float) -> void:
 	var cp := focus + offset
 	if terrain:
 		cp.y = maxf(cp.y, terrain.height_at(cp.x, cp.z) + 3.0)
+		# Sichtlinie freihalten: Hügel zwischen Kamera und Blickpunkt umgehen
+		var lift := 0.0
+		for k in [0.15, 0.3, 0.45, 0.6, 0.75]:
+			var p := cp.lerp(focus, k)
+			var need := terrain.height_at(p.x, p.z) + 2.0 - p.y
+			if need > 0.0:
+				lift = maxf(lift, need / (1.0 - k))
+		_lift = lerpf(_lift, lift, clampf(6.0 * delta, 0.0, 1.0))
+		cp.y += _lift
 	cam.global_position = cp
 	cam.look_at(focus + Vector3.UP * 1.0, Vector3.UP)
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse_seen = true
 
 
 func _unhandled_input(event: InputEvent) -> void:

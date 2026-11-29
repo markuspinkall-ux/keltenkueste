@@ -3,15 +3,22 @@
 Echtzeit-Aufbaustrategie (Prototyp, Godot 4.5): Gründe an einer keltischen Küste eine Kolonie –
 Holz fällen, Gold fördern, Wild jagen, Fachwerkhäuser, Gehöft, Sägewerk und Waffenschmiede bauen.
 
-## Installation (Fedora / RPM-basierte Distributionen)
+## Installation (jede x86_64-Linux-Distribution, ohne sudo)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh
 ```
 
-Deinstallieren: `sudo dnf remove keltenkueste`
+Lädt die Spieldaten und die Godot-4.5.1-Laufzeit, installiert nach `~/.local/share/keltenkueste`,
+legt einen Startmenü-Eintrag und den Befehl `keltenkueste` an. Erneut ausführen = aktualisieren.
 
-## Selbst bauen
+Deinstallieren:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh -s -- --uninstall
+```
+
+## RPM selbst bauen
 
 Godot 4.5.1 mit Export-Templates, dann `./packaging/build.sh` → `build/keltenkueste-*.rpm`.
 
