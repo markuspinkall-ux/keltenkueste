@@ -1,0 +1,326 @@
+extends Node
+## Globaler Spielzustand (Autoload "Game"): Ressourcen, Definitionen, Audio, Modell-Helfer.
+
+signal resources_changed
+signal message(text: String)
+
+const SEA_LEVEL := 0.0
+
+# ---------------------------------------------------------------------------
+# Einheiten. Kosten, Zeiten und Werte sind PLATZHALTER – werden später festgelegt.
+# "yaw" = Drehung in Grad, damit das Modell entlang +Z (Laufrichtung) schaut.
+# ---------------------------------------------------------------------------
+const UNITS := {
+	"holzfaeller": {
+		"name": "Holzfäller", "model": "res://assets/models/units/holzfaeller.glb",
+		"height": 2.5, "yaw": 0.0, "speed": 5.2, "hp": 60, "damage": 4,
+		"cost": {"nahrung": 50}, "time": 10.0, "can_build": true, "gathers": "holz",
+		"desc": "Fällt Bäume und bringt Holz zum Rathaus, Holzlager oder Sägewerk. Kann Gebäude errichten.",
+	},
+	"goldgraeber": {
+		"name": "Goldgräber", "model": "res://assets/models/units/goldgraeber.glb",
+		"height": 2.45, "yaw": 0.0, "speed": 5.0, "hp": 60, "damage": 4,
+		"cost": {"nahrung": 50}, "time": 10.0, "can_build": true, "gathers": "gold",
+		"desc": "Fördert Gold in der Mine und bringt es zum Rathaus. Kann Gebäude errichten.",
+	},
+	"krieger": {
+		"name": "Krieger", "model": "res://assets/models/units/krieger.glb",
+		"height": 2.65, "yaw": 0.0, "speed": 4.8, "hp": 140, "damage": 20,
+		"cost": {"nahrung": 60, "gold": 20}, "time": 14.0, "can_build": false, "gathers": "",
+		"desc": "Beschützt die Kolonie. Kann Wild jagen (Rechtsklick auf ein Reh) – bringt Nahrung.",
+	},
+}
+
+# ---------------------------------------------------------------------------
+# Gebäude. "fit": Grundfläche (größte Seite) in Metern. Werte = PLATZHALTER.
+# ---------------------------------------------------------------------------
+const BUILDINGS := {
+	"rathaus": {
+		"name": "Rathaus", "model": "res://assets/models/buildings/rathaus.glb",
+		"fit": 13.0, "radius": 5.8, "yaw": 0.0, "cost": {"holz": 400, "gold": 200}, "time": 60.0,
+		"pop": 10, "deposit": ["holz", "gold", "nahrung"], "trains": ["holzfaeller", "goldgraeber"],
+		"desc": "Herz der Kolonie. Lager für alle Rohstoffe, bildet Arbeiter aus. +10 Bevölkerung.",
+	},
+	"fachwerkhaus": {
+		"name": "Wohnhaus", "model": "res://assets/models/buildings/fachwerkhaus.glb",
+		"fit": 7.5, "radius": 3.6, "yaw": 0.0, "cost": {"holz": 60}, "time": 15.0,
+		"pop": 5, "desc": "Fachwerk-Wohnhaus. +5 Bevölkerung.",
+	},
+	"fachwerkhof": {
+		"name": "Langhaus", "model": "res://assets/models/buildings/fachwerkhof.glb",
+		"fit": 9.5, "radius": 4.4, "yaw": 0.0, "cost": {"holz": 110, "gold": 20}, "time": 22.0,
+		"pop": 9, "desc": "Großes Fachwerk-Langhaus. +9 Bevölkerung.",
+	},
+	"bauernhof": {
+		"name": "Bauernhof", "model": "res://assets/models/buildings/bauernhof.glb",
+		"fit": 14.0, "radius": 6.0, "yaw": 0.0, "cost": {"holz": 90}, "time": 25.0,
+		"produces": {"nahrung": 5}, "interval": 6.0,
+		"desc": "Keltisches Gehöft. Erzeugt laufend Nahrung (+5 alle 6 s).",
+	},
+	"saegewerk": {
+		"name": "Sägewerk", "model": "res://assets/models/buildings/saegewerk.glb",
+		"fit": 12.0, "radius": 5.2, "yaw": 0.0, "cost": {"holz": 120, "gold": 30}, "time": 28.0,
+		"deposit": ["holz"], "bonus": {"holz": 0.2},
+		"desc": "Holzabgabe mit +20 % Ertrag.",
+	},
+	"holzlager": {
+		"name": "Holzlager", "model": "res://assets/models/buildings/holzlager.glb",
+		"fit": 10.0, "radius": 4.4, "yaw": 0.0, "cost": {"holz": 50}, "time": 14.0,
+		"deposit": ["holz"], "desc": "Abgabestelle für Holz – nah am Wald bauen!",
+	},
+	"schmiede": {
+		"name": "Waffenschmiede", "model": "res://assets/models/buildings/schmiede.glb",
+		"fit": 11.0, "radius": 5.0, "yaw": 0.0, "cost": {"holz": 140, "gold": 60}, "time": 32.0,
+		"trains": ["krieger"], "desc": "Bildet Krieger aus.",
+	},
+}
+const BUILD_ORDER := ["fachwerkhaus", "fachwerkhof", "bauernhof", "holzlager", "saegewerk", "schmiede", "rathaus"]
+
+const RES_NAMES := {"holz": "Holz", "gold": "Gold", "nahrung": "Nahrung"}
+const RES_COLORS := {"holz": Color(0.72, 0.5, 0.28), "gold": Color(1.0, 0.82, 0.25), "nahrung": Color(0.75, 0.25, 0.22)}
+const START_RES := {"holz": 250, "gold": 120, "nahrung": 200}
+
+const MODEL_PATHS := [
+	"res://assets/models/units/holzfaeller.glb", "res://assets/models/units/goldgraeber.glb",
+	"res://assets/models/units/krieger.glb", "res://assets/models/buildings/rathaus.glb",
+	"res://assets/models/buildings/fachwerkhaus.glb", "res://assets/models/buildings/fachwerkhof.glb",
+	"res://assets/models/buildings/bauernhof.glb", "res://assets/models/buildings/saegewerk.glb",
+	"res://assets/models/buildings/holzlager.glb", "res://assets/models/buildings/schmiede.glb",
+	"res://assets/models/nature/goldmine.glb", "res://assets/models/nature/baeume.glb",
+	"res://assets/models/nature/baum_weiss.glb", "res://assets/models/nature/baumstuempfe.glb",
+	"res://assets/models/nature/baumstamm.glb", "res://assets/models/nature/beerenstrauch.glb",
+	"res://assets/models/nature/farn1.glb", "res://assets/models/nature/farn2.glb",
+	"res://assets/models/nature/bach1.glb", "res://assets/models/nature/bach2.glb",
+	"res://assets/models/animals/reh.glb", "res://assets/models/animals/frosch.glb",
+]
+
+var res := {}
+var pop_cap := 0
+var cache := {}          # path -> PackedScene (hält geladene Modelle im Speicher)
+var _aabb_cache := {}
+
+var music: AudioStreamPlayer
+var gulls: AudioStreamPlayer
+var gull_timer: Timer
+
+
+var _shots: Array = []   # Test-Screenshots: --shots=pfad@sekunden,...
+var _t := 0.0
+
+
+func _ready() -> void:
+	_setup_input()
+	reset()
+	_setup_audio()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			for part in a.substr(8).split(","):
+				var kv := part.split("@")
+				_shots.append([kv[0], float(kv[1])])
+
+
+func _process(delta: float) -> void:
+	if _shots.is_empty():
+		return
+	_t += delta
+	if _t >= _shots[0][1]:
+		var shot: Array = _shots.pop_front()
+		get_viewport().get_texture().get_image().save_png(shot[0])
+		print("SHOT ", shot[0], " fps=", Engine.get_frames_per_second(),
+			" prims=", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+			" draws=", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			" objs=", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+			" vram=", Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)
+		if _shots.is_empty():
+			get_tree().quit()
+
+
+func user_arg(prefix: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(prefix):
+			return a.substr(prefix.length())
+	return ""
+
+
+func reset() -> void:
+	res = START_RES.duplicate()
+	pop_cap = 0
+	resources_changed.emit()
+
+
+# ------------------------------------------------------------------ Ressourcen
+func can_afford(cost: Dictionary) -> bool:
+	for k in cost:
+		if res.get(k, 0) < cost[k]:
+			return false
+	return true
+
+
+func pay(cost: Dictionary) -> bool:
+	if not can_afford(cost):
+		var missing := []
+		for k in cost:
+			if res.get(k, 0) < cost[k]:
+				missing.append("%d %s" % [cost[k] - res.get(k, 0), RES_NAMES[k]])
+		notify("Nicht genug Rohstoffe – es fehlen " + ", ".join(missing))
+		return false
+	for k in cost:
+		res[k] -= cost[k]
+	resources_changed.emit()
+	return true
+
+
+func refund(cost: Dictionary, factor := 1.0) -> void:
+	for k in cost:
+		res[k] += int(cost[k] * factor)
+	resources_changed.emit()
+
+
+func add_res(type: String, amount: int) -> void:
+	res[type] = res.get(type, 0) + amount
+	resources_changed.emit()
+
+
+func cost_text(cost: Dictionary) -> String:
+	var parts := []
+	for k in cost:
+		parts.append("%d %s" % [cost[k], RES_NAMES[k]])
+	return ", ".join(parts)
+
+
+func notify(text: String) -> void:
+	message.emit(text)
+
+
+# ------------------------------------------------------------------ Modelle
+func get_scene(path: String) -> PackedScene:
+	if not cache.has(path):
+		cache[path] = load(path)
+	return cache[path]
+
+
+## Instanziert ein GLB, normiert es auf eine Zielgröße und stellt es mit der
+## Unterseite auf y=0, mittig. fit = "y" (Höhe) oder "xz" (größte Grundseite).
+func make_model(path: String, fit: String, size: float, yaw_deg := 0.0, vis_range := 0.0) -> Node3D:
+	var inst: Node3D = get_scene(path).instantiate()
+	var aabb := _get_aabb(path, inst)
+	var dim := aabb.size.y if fit == "y" else maxf(aabb.size.x, aabb.size.z)
+	var s := size / maxf(dim, 0.0001)
+	var c := aabb.get_center()
+	inst.scale = Vector3.ONE * s
+	inst.position = Vector3(-c.x * s, -aabb.position.y * s, -c.z * s)
+	var yaw_node := Node3D.new()
+	yaw_node.name = "Yaw"
+	yaw_node.rotation.y = deg_to_rad(yaw_deg)
+	yaw_node.add_child(inst)
+	var root := Node3D.new()
+	root.name = "Model"
+	root.add_child(yaw_node)
+	root.set_meta("size", aabb.size * s)
+	if vis_range > 0.0:
+		for mi in _meshes(inst):
+			mi.visibility_range_end = vis_range
+			mi.visibility_range_end_margin = vis_range * 0.1
+			mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return root
+
+
+func model_meshes(n: Node) -> Array:
+	return _meshes(n)
+
+
+func _meshes(n: Node) -> Array:
+	var out := []
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_meshes(c))
+	return out
+
+
+func _get_aabb(path: String, inst: Node3D) -> AABB:
+	if _aabb_cache.has(path):
+		return _aabb_cache[path]
+	var result := AABB()
+	var first := true
+	for mi in _meshes(inst):
+		if mi.mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != inst:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var box: AABB = xf * mi.mesh.get_aabb()
+		if first:
+			result = box
+			first = false
+		else:
+			result = result.merge(box)
+	_aabb_cache[path] = result
+	return result
+
+
+func set_shadow(n: Node, on: bool) -> void:
+	for mi in _meshes(n):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# ------------------------------------------------------------------ Audio
+func _setup_audio() -> void:
+	music = AudioStreamPlayer.new()
+	var s: AudioStream = load("res://assets/audio/ambiente_dorf.ogg")
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = true
+	music.stream = s
+	music.volume_db = -14.0           # leiser Hintergrund-Teppich
+	music.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(music)
+
+	gulls = AudioStreamPlayer.new()
+	var g: AudioStream = load("res://assets/audio/moewen.ogg")
+	if g is AudioStreamOggVorbis:
+		(g as AudioStreamOggVorbis).loop = false
+	gulls.stream = g
+	gulls.volume_db = -6.0
+	add_child(gulls)
+
+	gull_timer = Timer.new()
+	gull_timer.wait_time = 30.0       # Möwen alle 30 Sekunden
+	gull_timer.timeout.connect(func(): gulls.pitch_scale = randf_range(0.94, 1.06); gulls.play())
+	add_child(gull_timer)
+
+
+func start_music() -> void:
+	if not music.playing:
+		music.play()
+
+
+func start_coast_sounds() -> void:
+	gull_timer.start()
+	gulls.play()
+
+
+func stop_coast_sounds() -> void:
+	gull_timer.stop()
+	gulls.stop()
+
+
+# ------------------------------------------------------------------ Eingabe
+func _setup_input() -> void:
+	var map := {
+		"cam_left": [KEY_A, KEY_LEFT],
+		"cam_right": [KEY_D, KEY_RIGHT],
+		"cam_up": [KEY_W, KEY_UP],
+		"cam_down": [KEY_S, KEY_DOWN],
+		"cam_rot_left": [KEY_Q],
+		"cam_rot_right": [KEY_E],
+	}
+	for action in map:
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		for key in map[action]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = key
+			InputMap.action_add_event(action, ev)

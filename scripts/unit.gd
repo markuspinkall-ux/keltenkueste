@@ -1,0 +1,451 @@
+class_name Unit
+extends Node3D
+## Spielfigur (Holzfäller, Goldgräber, Krieger).
+## Die GLB-Modelle haben noch kein Skelett – daher prozedurale Animation
+## (Wippen beim Laufen, Ausholen beim Arbeiten, Atmen im Stand).
+## Sobald ein GLB eine AnimationPlayer-Spur mit "idle"/"walk"/"work"/"attack"
+## mitbringt, wird diese automatisch verwendet.
+
+enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK }
+
+const CAPACITY := 10
+const STATE_NAMES := {
+	S.IDLE: "Wartet", S.MOVE: "Unterwegs", S.TO_RESOURCE: "Geht zur Arbeit", S.GATHER: "Arbeitet",
+	S.IN_MINE: "In der Mine", S.TO_DEPOSIT: "Bringt Rohstoffe", S.TO_BUILD: "Geht zur Baustelle",
+	S.BUILD: "Baut", S.TO_ATTACK: "Jagt", S.ATTACK: "Kämpft",
+}
+
+var kind := "unit"
+var type := ""
+var def: Dictionary
+var display_name := ""
+var world: Node
+var state := S.IDLE
+var target_pos := Vector3.ZERO
+var target_node: Node3D = null
+var last_resource: Node3D = null
+var last_resource_pos := Vector3.ZERO
+var carry_type := ""
+var carry := 0
+var speed := 4.5
+var hp := 60
+var max_hp := 60
+var radius := 0.7
+var pick_height := 2.0
+var selected := false
+
+var pivot: Node3D
+var model: Node3D
+var anim_player: AnimationPlayer
+var ring: MeshInstance3D
+var carry_wood: MeshInstance3D
+var carry_gold: MeshInstance3D
+var chips: CPUParticles3D
+
+var phase := 0.0
+var idle_t := 0.0
+var moving := false
+var working := false
+var work_timer := 0.0
+var stuck_t := 0.0
+var _last_swing := 0.0
+var _face_dir := Vector3.ZERO
+
+
+func setup(w: Node, t: String, pos: Vector3) -> void:
+	world = w
+	type = t
+	def = Game.UNITS[t]
+	display_name = def.name
+	speed = def.speed
+	hp = def.hp
+	max_hp = def.hp
+	pick_height = def.height + 0.2
+	position = pos
+	idle_t = randf() * 10.0
+
+	pivot = Node3D.new()
+	pivot.name = "Pivot"
+	add_child(pivot)
+	model = Game.make_model(def.model, "y", def.height, def.yaw)
+	pivot.add_child(model)
+	anim_player = _find_anim(model)
+
+	ring = world.make_ring(1.15, Color(0.45, 1.0, 0.45, 0.95))
+	ring.visible = false
+	add_child(ring)
+
+	carry_wood = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.7, 0.22, 0.22)
+	carry_wood.mesh = bm
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.45, 0.3, 0.16)
+	wm.roughness = 0.9
+	carry_wood.material_override = wm
+	carry_wood.position = Vector3(0.0, def.height * 0.78, -0.22)
+	carry_wood.visible = false
+	pivot.add_child(carry_wood)
+
+	carry_gold = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.2
+	sm.height = 0.34
+	carry_gold.mesh = sm
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(1.0, 0.78, 0.2)
+	gm.metallic = 0.9
+	gm.roughness = 0.3
+	carry_gold.material_override = gm
+	carry_gold.position = Vector3(0.0, def.height * 0.72, -0.25)
+	carry_gold.visible = false
+	pivot.add_child(carry_gold)
+
+	chips = CPUParticles3D.new()
+	chips.emitting = false
+	chips.one_shot = true
+	chips.amount = 10
+	chips.lifetime = 0.7
+	chips.explosiveness = 0.95
+	chips.direction = Vector3(0, 1, 1)
+	chips.spread = 50.0
+	chips.initial_velocity_min = 2.0
+	chips.initial_velocity_max = 4.0
+	chips.gravity = Vector3(0, -12, 0)
+	chips.scale_amount_min = 0.5
+	chips.scale_amount_max = 1.0
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.07, 0.04, 0.05)
+	chips.mesh = cm
+	var chm := StandardMaterial3D.new()
+	chm.albedo_color = Color(0.85, 0.7, 0.45) if def.gathers == "holz" else Color(0.55, 0.52, 0.48)
+	chips.material_override = chm
+	chips.position = Vector3(0, 1.1, 1.1)
+	add_child(chips)
+
+
+func _find_anim(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n
+	for c in n.get_children():
+		var a := _find_anim(c)
+		if a:
+			return a
+	return null
+
+
+func set_selected(v: bool) -> void:
+	selected = v
+	ring.visible = v
+
+
+func state_text() -> String:
+	var s: String = STATE_NAMES.get(state, "")
+	if carry > 0:
+		s += " – trägt %d %s" % [carry, Game.RES_NAMES[carry_type]]
+	return s
+
+
+# ------------------------------------------------------------------ Befehle
+func cmd_move(p: Vector3) -> void:
+	target_pos = p
+	target_node = null
+	state = S.MOVE
+	stuck_t = 0.0
+	_show_visible()
+
+
+func cmd_stop() -> void:
+	state = S.IDLE
+	target_node = null
+	_show_visible()
+
+
+func cmd_gather(r: Node3D) -> bool:
+	if def.gathers == "" or r.res_type != def.gathers:
+		return false
+	target_node = r
+	last_resource = r
+	last_resource_pos = r.global_position
+	if carry > 0 and carry_type != r.res_type:
+		carry = 0
+		_update_carry()
+	state = S.TO_RESOURCE
+	_show_visible()
+	return true
+
+
+func cmd_build(b: Node3D) -> bool:
+	if not def.can_build:
+		return false
+	target_node = b
+	state = S.TO_BUILD
+	_show_visible()
+	return true
+
+
+func cmd_attack(a: Node3D) -> bool:
+	target_node = a
+	state = S.TO_ATTACK
+	_show_visible()
+	return true
+
+
+func cmd_return() -> bool:
+	if carry <= 0:
+		return false
+	state = S.TO_DEPOSIT
+	return true
+
+
+func _show_visible() -> void:
+	if not visible:
+		visible = true
+
+
+# ------------------------------------------------------------------ Ablauf
+func _process(delta: float) -> void:
+	moving = false
+	working = false
+	match state:
+		S.IDLE:
+			pass
+		S.MOVE:
+			if _move_to(target_pos, 0.5, delta, null):
+				state = S.IDLE
+		S.TO_RESOURCE:
+			if not _valid(target_node) or target_node.depleted:
+				if not _find_new_resource():
+					state = S.IDLE if carry == 0 else S.TO_DEPOSIT
+			elif _move_to(target_node.global_position, target_node.radius + 0.7, delta, target_node):
+				if target_node.res_type == "gold":
+					state = S.IN_MINE
+					work_timer = 4.0
+					visible = false
+				else:
+					state = S.GATHER
+					work_timer = 0.0
+		S.GATHER:
+			if not _valid(target_node) or target_node.depleted:
+				if carry > 0:
+					state = S.TO_DEPOSIT
+				elif not _find_new_resource():
+					state = S.IDLE
+			else:
+				working = true
+				_face(target_node.global_position, delta)
+				work_timer += delta
+				if work_timer >= 1.0:
+					work_timer -= 1.0
+					var got: int = target_node.take(1)
+					if got > 0:
+						carry += got
+						carry_type = target_node.res_type
+						_update_carry()
+					if carry >= CAPACITY or target_node.depleted:
+						state = S.TO_DEPOSIT
+		S.IN_MINE:
+			work_timer -= delta
+			if work_timer <= 0.0:
+				visible = true
+				if _valid(target_node):
+					var got: int = target_node.take(CAPACITY)
+					carry = got
+					carry_type = "gold"
+					_update_carry()
+				state = S.TO_DEPOSIT if carry > 0 else S.IDLE
+		S.TO_DEPOSIT:
+			var dep: Node3D = world.nearest_deposit(global_position, carry_type)
+			if dep == null:
+				Game.notify("Kein Lager für %s vorhanden!" % Game.RES_NAMES[carry_type])
+				state = S.IDLE
+			elif _move_to(dep.global_position, dep.radius + 0.9, delta, dep):
+				var amount := carry
+				var bonus: Dictionary = dep.def.get("bonus", {})
+				amount = int(round(amount * (1.0 + bonus.get(carry_type, 0.0))))
+				Game.add_res(carry_type, amount)
+				world.float_text(dep.global_position + Vector3.UP * 6.0, "+%d %s" % [amount, Game.RES_NAMES[carry_type]], Game.RES_COLORS[carry_type])
+				carry = 0
+				_update_carry()
+				if _valid(last_resource) and not last_resource.depleted:
+					target_node = last_resource
+					state = S.TO_RESOURCE
+				elif not _find_new_resource():
+					state = S.IDLE
+		S.TO_BUILD:
+			if not _valid(target_node) or target_node.complete:
+				state = S.IDLE
+			elif _move_to(target_node.global_position, target_node.radius + 0.7, delta, target_node):
+				state = S.BUILD
+		S.BUILD:
+			if not _valid(target_node) or target_node.complete:
+				state = S.IDLE
+			else:
+				working = true
+				_face(target_node.global_position, delta)
+				target_node.add_progress(delta)
+		S.TO_ATTACK:
+			if not _valid(target_node) or target_node.dead:
+				state = S.IDLE
+			elif _move_to(target_node.global_position, target_node.radius + 1.0, delta, target_node, 1.15):
+				state = S.ATTACK
+				work_timer = 0.5
+		S.ATTACK:
+			if not _valid(target_node) or target_node.dead:
+				state = S.IDLE
+			else:
+				var d := _flat_dist(target_node.global_position)
+				if d > target_node.radius + 1.8:
+					state = S.TO_ATTACK
+				else:
+					working = true
+					_face(target_node.global_position, delta)
+					work_timer += delta
+					if work_timer >= 1.1:
+						work_timer = 0.0
+						target_node.damage(def.damage, self)
+	_animate(delta)
+	if selected:
+		_align_ring()
+
+
+func _valid(n) -> bool:
+	return n != null and is_instance_valid(n) and n.is_inside_tree()
+
+
+func _find_new_resource() -> bool:
+	var near: Node3D = world.nearest_resource(last_resource_pos if last_resource_pos != Vector3.ZERO else global_position, def.gathers, 45.0)
+	if near == null:
+		target_node = null
+		return false
+	target_node = near
+	last_resource = near
+	last_resource_pos = near.global_position
+	state = S.TO_RESOURCE
+	return true
+
+
+func _update_carry() -> void:
+	carry_wood.visible = carry > 0 and carry_type == "holz"
+	carry_gold.visible = carry > 0 and carry_type == "gold"
+
+
+func _flat_dist(p: Vector3) -> float:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
+
+
+## Bewegt die Figur Richtung Ziel mit einfacher Hindernis-Umgehung.
+## Gibt true zurück, wenn das Ziel erreicht ist.
+func _move_to(dest: Vector3, stop_dist: float, delta: float, ignore: Node3D, speed_mul := 1.0) -> bool:
+	var to := dest - global_position
+	to.y = 0.0
+	var dist := to.length()
+	if dist <= stop_dist:
+		return true
+	var dir := to / dist
+	var steer := dir
+	# Gebäude und große Objekte umgehen
+	for b in world.obstacles():
+		if b == ignore or not is_instance_valid(b):
+			continue
+		var off: Vector3 = global_position - b.global_position
+		off.y = 0.0
+		var d := off.length()
+		var r: float = b.radius + radius + 0.4
+		if d < 0.001:
+			continue
+		if d < r:
+			steer += off / d * 2.5
+		elif d < r + 3.0:
+			var to_b := -off / d
+			if dir.dot(to_b) > 0.2:
+				var tang := Vector3(-to_b.z, 0.0, to_b.x)
+				if tang.dot(dir) < 0.0:
+					tang = -tang
+				steer += tang * (1.0 - (d - r) / 3.0) * 1.6
+	# Abstand zu anderen Figuren
+	for u in world.units:
+		if u == self or not u.visible:
+			continue
+		var off2: Vector3 = global_position - u.global_position
+		off2.y = 0.0
+		var d2 := off2.length()
+		if d2 < 1.5 and d2 > 0.001:
+			steer += off2 / d2 * (1.5 - d2) * 1.4
+	steer.y = 0.0
+	if steer.length() < 0.01:
+		steer = dir
+	steer = steer.normalized()
+	var step := steer * speed * speed_mul * delta
+	var np := global_position + step
+	var h: float = world.terrain.height_at(np.x, np.z)
+	if h < Game.SEA_LEVEL + 0.25:
+		# Nicht ins Wasser laufen
+		stuck_t += delta
+		if stuck_t > 0.6:
+			return true
+		return false
+	stuck_t = maxf(stuck_t - delta, 0.0)
+	global_position = Vector3(np.x, h, np.z)
+	_face_dir = steer
+	rotation.y = lerp_angle(rotation.y, atan2(steer.x, steer.z), clampf(10.0 * delta, 0.0, 1.0))
+	moving = true
+	return false
+
+
+func _face(p: Vector3, delta: float) -> void:
+	var d := p - global_position
+	if Vector2(d.x, d.z).length() > 0.1:
+		rotation.y = lerp_angle(rotation.y, atan2(d.x, d.z), clampf(8.0 * delta, 0.0, 1.0))
+
+
+func _align_ring() -> void:
+	ring.global_position = global_position + Vector3.UP * 0.12
+
+
+# ------------------------------------------------------------------ Animation
+func _animate(delta: float) -> void:
+	if anim_player:
+		var want := "idle"
+		if moving:
+			want = "walk"
+		elif working:
+			want = "attack" if state == S.ATTACK else "work"
+		for a in anim_player.get_animation_list():
+			if a.to_lower().contains(want):
+				if anim_player.current_animation != a:
+					anim_player.play(a, 0.2)
+				break
+		return
+
+	var k := clampf(12.0 * delta, 0.0, 1.0)
+	if moving:
+		phase += delta * speed * 2.4
+		var bob := absf(sin(phase))
+		pivot.position.y = bob * 0.09
+		pivot.rotation.z = sin(phase) * 0.07
+		pivot.rotation.x = lerpf(pivot.rotation.x, 0.09, k)
+		pivot.scale = pivot.scale.lerp(Vector3(1.0, 0.97 + bob * 0.04, 1.0), k)
+	elif working:
+		var rate := 5.5 if state != S.ATTACK else 6.5
+		phase += delta * rate
+		var s := sin(phase)
+		var swing := maxf(0.0, s)
+		var lean := 0.04 + pow(swing, 2.0) * (0.34 if state != S.ATTACK else 0.25)
+		pivot.rotation.x = lean
+		pivot.rotation.z = lerpf(pivot.rotation.z, 0.0, k)
+		pivot.position.y = 0.0
+		pivot.position.z = (swing * 0.18) if state == S.ATTACK else 0.0
+		pivot.scale = Vector3(1.0 + swing * 0.03, 1.0 - swing * 0.04, 1.0)
+		# Treffer am Ende des Schwungs
+		if _last_swing > 0.0 and s <= 0.0 and state in [S.GATHER, S.BUILD]:
+			chips.restart()
+			if state == S.GATHER and _valid(target_node) and target_node.has_method("shake"):
+				target_node.shake()
+		_last_swing = s
+	else:
+		idle_t += delta
+		pivot.rotation.x = lerpf(pivot.rotation.x, 0.0, k)
+		pivot.rotation.z = lerpf(pivot.rotation.z, sin(idle_t * 0.7) * 0.015, k)
+		pivot.position = pivot.position.lerp(Vector3.ZERO, k)
+		pivot.scale = Vector3(1.0, 1.0 + sin(idle_t * 2.1) * 0.012, 1.0)

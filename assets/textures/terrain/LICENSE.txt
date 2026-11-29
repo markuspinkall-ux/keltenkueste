@@ -1,0 +1,4 @@
+Terrain-Texturen: abgeleitet (Farbkorrektur) von Texturen aus den offiziellen
+Godot Demo Projects (https://github.com/godotengine/godot-demo-projects),
+Projekte "3d/material_testers" und "3d/truck_town", MIT-Lizenz,
+Copyright (c) 2014-present Godot Engine contributors.

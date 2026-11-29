@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Keltenküste
+GenericName=Echtzeit-Aufbaustrategie
+Comment=Gründe eine Kolonie an der keltischen Küste
+Exec=keltenkueste
+Icon=keltenkueste
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=Kelten;Strategie;Aufbau;RTS;Kolonie;

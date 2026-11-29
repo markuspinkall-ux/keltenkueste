@@ -1,0 +1,37 @@
+; Engine configuration file.
+; Keltenküste – Prototyp
+
+config_version=5
+
+[application]
+
+config/name="Keltenküste"
+config/description="Keltische Küstenkolonie – Echtzeit-Aufbaustrategie (Prototyp)"
+config/version="0.1.0"
+run/main_scene="res://scenes/main_menu.tscn"
+config/features=PackedStringArray("4.5", "Forward Plus")
+config/icon="res://icon.png"
+
+[autoload]
+
+Game="*res://scripts/game.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/aspect="expand"
+
+[editor_plugins]
+
+enabled=PackedStringArray()
+
+[rendering]
+
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+mesh_lod/lod_change/threshold_pixels=2.5
+anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/screen_space_aa=1
+textures/vram_compression/import_etc2_astc=false
+environment/defaults/default_clear_color=Color(0.55, 0.65, 0.75, 1)
