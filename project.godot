@@ -21,6 +21,7 @@ Game="*res://scripts/game.gd"
 window/size/viewport_width=1600
 window/size/viewport_height=900
 window/stretch/aspect="expand"
+window/size/mode=3
 
 [editor_plugins]
 

@@ -8,7 +8,8 @@ extends Node3D
 
 enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK }
 
-const CAPACITY := 10
+const CAPACITY := 20         # Menge pro Arbeitsgang
+const WORK_TIME := 20.0      # Sekunden Arbeit, dann zurück zum Lager
 const STATE_NAMES := {
 	S.IDLE: "Wartet", S.MOVE: "Unterwegs", S.TO_RESOURCE: "Geht zur Arbeit", S.GATHER: "Arbeitet",
 	S.IN_MINE: "In der Mine", S.TO_DEPOSIT: "Bringt Rohstoffe", S.TO_BUILD: "Geht zur Baustelle",
@@ -50,6 +51,13 @@ var work_timer := 0.0
 var stuck_t := 0.0
 var _last_swing := 0.0
 var _face_dir := Vector3.ZERO
+var anim_mats: Array = []
+var walk_amt := 0.0
+var work_amt := 0.0
+var hunting := false
+var status_label: Label3D
+var carry_meat: MeshInstance3D
+var _status_t := 0.0
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -70,6 +78,18 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	model = Game.make_model(def.model, "y", def.height, def.yaw)
 	pivot.add_child(model)
 	anim_player = _find_anim(model)
+	if anim_player == null:
+		anim_mats = Game.apply_anim_shader(model, 0)
+
+	status_label = Label3D.new()
+	status_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	status_label.no_depth_test = true
+	status_label.font_size = 36
+	status_label.pixel_size = 0.012
+	status_label.outline_size = 10
+	status_label.position = Vector3(0, def.height + 0.55, 0)
+	status_label.visible = false
+	add_child(status_label)
 
 	ring = world.make_ring(1.15, Color(0.45, 1.0, 0.45, 0.95))
 	ring.visible = false
@@ -100,6 +120,17 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	carry_gold.position = Vector3(0.0, def.height * 0.72, -0.25)
 	carry_gold.visible = false
 	pivot.add_child(carry_gold)
+
+	carry_meat = MeshInstance3D.new()
+	var mm := BoxMesh.new()
+	mm.size = Vector3(0.45, 0.3, 0.3)
+	carry_meat.mesh = mm
+	var mmat := StandardMaterial3D.new()
+	mmat.albedo_color = Color(0.55, 0.22, 0.18)
+	carry_meat.material_override = mmat
+	carry_meat.position = Vector3(0.0, def.height * 0.75, -0.25)
+	carry_meat.visible = false
+	pivot.add_child(carry_meat)
 
 	chips = CPUParticles3D.new()
 	chips.emitting = false
@@ -137,6 +168,21 @@ func _find_anim(n: Node) -> AnimationPlayer:
 func set_selected(v: bool) -> void:
 	selected = v
 	ring.visible = v
+	status_label.visible = v
+
+
+func short_status() -> String:
+	match state:
+		S.GATHER: return "Fällt Holz %d/%d" % [carry, CAPACITY]
+		S.IN_MINE: return "Gräbt Gold … %d s" % int(ceil(work_timer))
+		S.TO_DEPOSIT: return "Bringt %d %s" % [carry, Game.RES_NAMES.get(carry_type, "")]
+		S.TO_RESOURCE: return "Geht zur Arbeit"
+		S.TO_ATTACK: return "Jagt"
+		S.ATTACK: return "Kämpft"
+		S.BUILD: return "Baut"
+		S.TO_BUILD: return "Zur Baustelle"
+		S.MOVE: return "Läuft"
+	return "Wartet"
 
 
 func state_text() -> String:
@@ -150,12 +196,14 @@ func state_text() -> String:
 func cmd_move(p: Vector3) -> void:
 	target_pos = p
 	target_node = null
+	hunting = false
 	state = S.MOVE
 	stuck_t = 0.0
 	_show_visible()
 
 
 func cmd_stop() -> void:
+	hunting = false
 	state = S.IDLE
 	target_node = null
 	_show_visible()
@@ -165,6 +213,7 @@ func cmd_gather(r: Node3D) -> bool:
 	if def.gathers == "" or r.res_type != def.gathers:
 		return false
 	target_node = r
+	hunting = false
 	last_resource = r
 	last_resource_pos = r.global_position
 	if carry > 0 and carry_type != r.res_type:
@@ -185,7 +234,13 @@ func cmd_build(b: Node3D) -> bool:
 
 
 func cmd_attack(a: Node3D) -> bool:
+	if type != "krieger":
+		return false
 	target_node = a
+	hunting = true
+	if carry > 0 and carry_type != "nahrung":
+		carry = 0
+		_update_carry()
 	state = S.TO_ATTACK
 	_show_visible()
 	return true
@@ -220,7 +275,7 @@ func _process(delta: float) -> void:
 			elif _move_to(target_node.global_position, target_node.radius + 0.7, delta, target_node):
 				if target_node.res_type == "gold":
 					state = S.IN_MINE
-					work_timer = 4.0
+					work_timer = WORK_TIME
 					visible = false
 				else:
 					state = S.GATHER
@@ -267,7 +322,10 @@ func _process(delta: float) -> void:
 				world.float_text(dep.global_position + Vector3.UP * 6.0, "+%d %s" % [amount, Game.RES_NAMES[carry_type]], Game.RES_COLORS[carry_type])
 				carry = 0
 				_update_carry()
-				if _valid(last_resource) and not last_resource.depleted:
+				if hunting:
+					if not _find_new_prey():
+						state = S.IDLE
+				elif _valid(last_resource) and not last_resource.depleted:
 					target_node = last_resource
 					state = S.TO_RESOURCE
 				elif not _find_new_resource():
@@ -286,13 +344,13 @@ func _process(delta: float) -> void:
 				target_node.add_progress(delta)
 		S.TO_ATTACK:
 			if not _valid(target_node) or target_node.dead:
-				state = S.IDLE
+				_after_hunt()
 			elif _move_to(target_node.global_position, target_node.radius + 1.0, delta, target_node, 1.15):
 				state = S.ATTACK
 				work_timer = 0.5
 		S.ATTACK:
 			if not _valid(target_node) or target_node.dead:
-				state = S.IDLE
+				_after_hunt()
 			else:
 				var d := _flat_dist(target_node.global_position)
 				if d > target_node.radius + 1.8:
@@ -307,6 +365,38 @@ func _process(delta: float) -> void:
 	_animate(delta)
 	if selected:
 		_align_ring()
+		_status_t -= delta
+		if _status_t <= 0.0:
+			_status_t = 0.25
+			status_label.text = short_status()
+
+
+## Beute erlegt: Fleisch tragen und zum Rathaus bringen.
+func on_kill(amount: int) -> void:
+	carry = amount
+	carry_type = "nahrung"
+	_update_carry()
+	state = S.TO_DEPOSIT
+
+
+func _after_hunt() -> void:
+	if carry > 0:
+		state = S.TO_DEPOSIT
+	elif hunting and _find_new_prey():
+		pass
+	else:
+		state = S.IDLE
+
+
+func _find_new_prey() -> bool:
+	var prey: Node3D = world.nearest_prey(global_position, 160.0)
+	if prey == null:
+		Game.notify("Keine Rehe mehr in der Nähe.")
+		hunting = false
+		return false
+	target_node = prey
+	state = S.TO_ATTACK
+	return true
 
 
 func _valid(n) -> bool:
@@ -328,6 +418,7 @@ func _find_new_resource() -> bool:
 func _update_carry() -> void:
 	carry_wood.visible = carry > 0 and carry_type == "holz"
 	carry_gold.visible = carry > 0 and carry_type == "gold"
+	carry_meat.visible = carry > 0 and carry_type == "nahrung"
 
 
 func _flat_dist(p: Vector3) -> float:
@@ -419,19 +510,31 @@ func _animate(delta: float) -> void:
 		return
 
 	var k := clampf(12.0 * delta, 0.0, 1.0)
+	walk_amt = lerpf(walk_amt, 1.0 if moving else 0.0, clampf(8.0 * delta, 0.0, 1.0))
+	work_amt = lerpf(work_amt, 1.0 if working else 0.0, clampf(8.0 * delta, 0.0, 1.0))
+	var swing_v := 0.0
+	if working:
+		# schnell zuschlagen, langsam ausholen
+		var t := fposmod(phase, TAU) / TAU
+		swing_v = smoothstep(0.55, 0.75, t) * (1.0 - smoothstep(0.85, 1.0, t))
+	for m in anim_mats:
+		m.set_shader_parameter("walk_phase", phase)
+		m.set_shader_parameter("walk_amount", walk_amt)
+		m.set_shader_parameter("work_amount", work_amt)
+		m.set_shader_parameter("work_swing", swing_v)
 	if moving:
-		phase += delta * speed * 2.4
+		phase += delta * speed * 1.9
 		var bob := absf(sin(phase))
-		pivot.position.y = bob * 0.09
-		pivot.rotation.z = sin(phase) * 0.07
-		pivot.rotation.x = lerpf(pivot.rotation.x, 0.09, k)
+		pivot.position.y = absf(cos(phase)) * 0.06
+		pivot.rotation.z = sin(phase) * 0.03
+		pivot.rotation.x = lerpf(pivot.rotation.x, 0.05, k)
 		pivot.scale = pivot.scale.lerp(Vector3(1.0, 0.97 + bob * 0.04, 1.0), k)
 	elif working:
-		var rate := 5.5 if state != S.ATTACK else 6.5
+		var rate := 4.2 if state != S.ATTACK else 6.0
 		phase += delta * rate
 		var s := sin(phase)
 		var swing := maxf(0.0, s)
-		var lean := 0.04 + pow(swing, 2.0) * (0.34 if state != S.ATTACK else 0.25)
+		var lean := 0.03 + pow(swing, 2.0) * 0.12
 		pivot.rotation.x = lean
 		pivot.rotation.z = lerpf(pivot.rotation.z, 0.0, k)
 		pivot.position.y = 0.0

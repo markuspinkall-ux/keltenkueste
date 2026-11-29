@@ -279,6 +279,37 @@ func _get_aabb(path: String, inst: Node3D) -> AABB:
 	return result
 
 
+## Ersetzt die Materialien eines Modells durch den Animations-Shader.
+## Gibt die ShaderMaterials zurück (pro Figur eigene Instanzen).
+func apply_anim_shader(model: Node, body: int, params := {}) -> Array:
+	var mats := []
+	var shader: Shader = get_meta("anim_shader") if has_meta("anim_shader") else null
+	if shader == null:
+		shader = load("res://shaders/character.gdshader")
+		set_meta("anim_shader", shader)
+	for mi in _meshes(model):
+		if mi.mesh == null:
+			continue
+		var src := mi.mesh.surface_get_material(0) as BaseMaterial3D
+		var m := ShaderMaterial.new()
+		m.shader = shader
+		if src:
+			m.set_shader_parameter("albedo_tex", src.albedo_texture)
+			if src.roughness_texture:
+				m.set_shader_parameter("rough_tex", src.roughness_texture)
+		var ab: AABB = mi.mesh.get_aabb()
+		m.set_shader_parameter("aabb_min", ab.position)
+		m.set_shader_parameter("aabb_size", ab.size)
+		m.set_shader_parameter("body", body)
+		for k in params:
+			m.set_shader_parameter(k, params[k])
+		mi.material_override = m
+		# Animation verformt das Mesh -> großzügigere Sichtbarkeits-Box
+		mi.extra_cull_margin = 0.5
+		mats.append(m)
+	return mats
+
+
 func set_shadow(n: Node, on: bool) -> void:
 	for mi in _meshes(n):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

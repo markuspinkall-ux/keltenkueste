@@ -29,6 +29,10 @@ var hop_to := Vector3.ZERO
 var hop_t := 0.0
 var flee_cooldown := 0.0
 var flee_speed := 7.5
+var anim_mats: Array = []
+var _killer: Node3D = null
+var walk_amt := 0.0
+var graze_amt := 0.0
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -46,6 +50,7 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 		pick_height = 1.6
 		hp = 60
 		roam = 40.0
+		anim_mats = Game.apply_anim_shader(model, 1, {"hip": 0.42})
 	else:
 		display_name = "Frosch"
 		model = Game.make_model("res://assets/models/animals/frosch.glb", "xz", 0.4, 0.0, 60.0)
@@ -77,6 +82,7 @@ func damage(n: int, attacker: Node3D) -> void:
 	if dead:
 		return
 	hp -= n
+	_killer = attacker
 	if hp <= 0:
 		_die()
 	elif type == "reh":
@@ -89,8 +95,11 @@ func _die() -> void:
 	set_selected(false)
 	world.on_animal_died(self)
 	if type == "reh":
-		Game.add_res("nahrung", 40)
-		world.float_text(global_position + Vector3.UP * 2.5, "+40 Nahrung", Game.RES_COLORS["nahrung"])
+		if _killer != null and is_instance_valid(_killer) and _killer.has_method("on_kill"):
+			_killer.on_kill(40)
+			world.float_text(global_position + Vector3.UP * 2.5, "Erlegt! 40 Nahrung", Game.RES_COLORS["nahrung"])
+		else:
+			Game.add_res("nahrung", 40)
 	var tw := create_tween()
 	tw.tween_property(pivot, "rotation:z", PI * 0.5, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 	tw.tween_interval(4.0)
@@ -140,26 +149,38 @@ func _process(delta: float) -> void:
 			if _walk_to(target, speed, delta):
 				state = S.GRAZE if randf() < 0.7 else S.IDLE
 				timer = randf_range(3.0, 9.0)
-			phase += delta * 6.0
-			pivot.position.y = absf(sin(phase)) * 0.04
+			phase += delta * 4.5
+			pivot.position.y = absf(sin(phase)) * 0.03
 			pivot.rotation.x = lerpf(pivot.rotation.x, 0.0, k)
 		S.GRAZE:
 			timer -= delta
 			# Kopf senken = nach vorn neigen
-			pivot.rotation.x = lerpf(pivot.rotation.x, 0.16 + sin(timer * 2.0) * 0.02, k * 0.5)
+			pivot.rotation.x = lerpf(pivot.rotation.x, 0.0, k)
 			pivot.position.y = lerpf(pivot.position.y, 0.0, k)
 			if timer <= 0.0:
 				_pick_wander()
 		S.FLEE:
 			timer -= delta
-			phase += delta * 13.0
+			phase += delta * 11.0
 			# Galopp: Sprungbogen + Nicken
-			pivot.position.y = absf(sin(phase)) * 0.35
-			pivot.rotation.x = sin(phase * 2.0) * 0.12
+			pivot.position.y = absf(sin(phase)) * 0.25
+			pivot.rotation.x = sin(phase * 2.0) * 0.06
 			if _walk_to(target, flee_speed, delta) or timer <= 0.0:
 				state = S.IDLE
 				timer = randf_range(1.0, 3.0)
 				home = global_position.lerp(home, 0.5)
+	var kk := clampf(6.0 * delta, 0.0, 1.0)
+	var spd_now := 0.0
+	if state == S.WANDER:
+		spd_now = 1.0
+	elif state == S.FLEE:
+		spd_now = 1.3
+	walk_amt = lerpf(walk_amt, spd_now, kk)
+	graze_amt = lerpf(graze_amt, 1.0 if state == S.GRAZE else 0.0, kk * 0.5)
+	for m in anim_mats:
+		m.set_shader_parameter("walk_phase", phase)
+		m.set_shader_parameter("walk_amount", walk_amt)
+		m.set_shader_parameter("work_amount", graze_amt)
 	if selected:
 		ring.global_position = global_position + Vector3.UP * 0.12
 

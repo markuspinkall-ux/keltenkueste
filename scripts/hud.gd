@@ -19,6 +19,7 @@ var drag_box: Panel
 var pause_panel: Control
 var help_panel: Control
 var minimap: Control
+var bottom: PanelContainer
 var _msg_t := 0.0
 var _refresh_t := 0.0
 var _action_sig := ""
@@ -74,19 +75,30 @@ func setup(w: Node) -> void:
 	menu_btn.pressed.connect(toggle_pause)
 	hb.add_child(menu_btn)
 
-	# --- Untere Leiste
-	var bottom := PanelContainer.new()
-	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bottom.offset_top = -150
-	bottom.add_theme_stylebox_override("panel", _box(PANEL_BG, 0, 2, 0, 0))
+	# --- Minimap (frei, ohne Hintergrund)
+	minimap = load("res://scripts/minimap.gd").new()
+	root.add_child(minimap)
+	minimap.setup(world)
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	minimap.offset_left = 10
+	minimap.offset_right = 146
+	minimap.offset_top = -146
+	minimap.offset_bottom = -10
+
+	# --- Auswahlfeld (nur sichtbar, wenn etwas ausgewählt ist)
+	bottom = PanelContainer.new()
+	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bottom.grow_horizontal = Control.GROW_DIRECTION_END
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.offset_left = 158
+	bottom.offset_bottom = -10
+	var bs := _box(PANEL_BG, 2, 2, 2, 2)
+	bs.set_corner_radius_all(6)
+	bottom.add_theme_stylebox_override("panel", bs)
 	root.add_child(bottom)
 	var bh := HBoxContainer.new()
-	bh.add_theme_constant_override("separation", 18)
+	bh.add_theme_constant_override("separation", 14)
 	bottom.add_child(bh)
-	minimap = load("res://scripts/minimap.gd").new()
-	bh.add_child(minimap)
-	minimap.setup(world)
-	minimap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 	var info := VBoxContainer.new()
 	info.custom_minimum_size.x = 300
@@ -104,7 +116,6 @@ func setup(w: Node) -> void:
 	var sep := VSeparator.new()
 	bh.add_child(sep)
 	var act_box := VBoxContainer.new()
-	act_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bh.add_child(act_box)
 	actions = GridContainer.new()
 	actions.columns = 5
@@ -126,8 +137,8 @@ func setup(w: Node) -> void:
 
 	hint_label = Label.new()
 	hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hint_label.offset_top = -176
-	hint_label.offset_bottom = -156
+	hint_label.offset_top = -152
+	hint_label.offset_bottom = -134
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hint_label.add_theme_font_size_override("font_size", 13)
@@ -233,13 +244,18 @@ func set_hint(text: String) -> void:
 	hint_label.text = text
 
 
-func set_hover(e: Node3D) -> void:
+func set_hover(e: Node3D, action := "") -> void:
 	if e == null:
 		hover_label.text = ""
 		return
 	var t: String = e.display_name
 	if e.kind == "resource":
 		t += " – " + e.status_text()
+	if action != "":
+		t += "\nKlick: " + action
+		hover_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.45))
+	else:
+		hover_label.remove_theme_color_override("font_color")
 	hover_label.text = t
 
 
@@ -262,15 +278,14 @@ func _context_hint() -> String:
 	if su.is_empty():
 		if world.selected.size() == 1 and world.selected[0].kind == "building":
 			return "Rechtsklick: Sammelpunkt für neue Einheiten setzen"
-		return "Linksklick / Rahmen ziehen: auswählen   •   Doppelklick: alle gleichen Typs"
-	return "Rechtsklick: Laufen / Arbeiten (Baum, Mine) / Bauen / Jagen   •   Shift: zur Auswahl hinzufügen"
+		return "Einheiten anklicken oder Rahmen ziehen   •   H: Rathaus   •   F1: Hilfe"
+	return "Ziel anklicken: Goldmine = Gold graben, Baum = Holz fällen, Reh = jagen   •   Rechtsklick Boden: hinlaufen"
 
 
 func _refresh_selection_text() -> void:
 	var sel: Array = world.selected.filter(func(e): return is_instance_valid(e))
+	bottom.visible = not sel.is_empty()
 	if sel.is_empty():
-		sel_title.text = "Keine Auswahl"
-		sel_info.text = "Wähle Einheiten mit Linksklick oder einem Rahmen aus.\nH: zum Rathaus springen  •  F1: Hilfe"
 		return
 	if sel.size() == 1:
 		var e: Node3D = sel[0]
@@ -311,6 +326,15 @@ func _rebuild_actions() -> void:
 		return
 	var su: Array = world.selected_units()
 	if su.size() > 0:
+		var types := {}
+		for u in su:
+			types[u.type] = true
+		if types.has("goldgraeber"):
+			_add_action("Gold abbauen", "Zur nächsten Goldmine: 20 s graben, Gold zum Rathaus bringen, wiederholen.\n(Oder Goldmine anklicken)", world.auto_work.bind("gold"))
+		if types.has("holzfaeller"):
+			_add_action("Holz fällen", "Zum nächsten Baum: 20 s fällen, Holz zum Lager bringen, wiederholen.\n(Oder Baum anklicken)", world.auto_work.bind("holz"))
+		if types.has("krieger"):
+			_add_action("Jagen", "Nächstes Reh jagen, Beute zum Rathaus bringen, weiterjagen.\n(Oder Reh anklicken)", world.auto_work.bind("jagen"))
 		_add_action("Halt", "Einheiten anhalten", world.stop_selected)
 		var builders := su.filter(func(u): return u.def.can_build)
 		if builders.size() > 0:
@@ -405,11 +429,13 @@ Kamera:   W A S D / Pfeiltasten / Bildschirmrand – bewegen
 Auswahl:  Linksklick – auswählen     Rahmen ziehen – mehrere Einheiten
           Shift + Klick – hinzufügen   Doppelklick – alle gleichen Typs
 
-Befehle (Rechtsklick):
-          Boden – hinlaufen
-          Baum – Holzfäller fällen Holz      Goldmine – Goldgräber fördern Gold
-          Baustelle – Arbeiter bauen weiter  Reh – Krieger gehen jagen
-          Gebäude ausgewählt – Sammelpunkt setzen
+Befehle (Einheit wählen, dann Ziel anklicken – links oder rechts):
+          Goldmine – Goldgräber graben 20 s, bringen Gold zum Rathaus, wiederholen
+          Baum – Holzfäller fällen 20 s, bringen Holz zum Lager, wiederholen
+          Reh – Krieger jagen, bringen Beute zum Rathaus, jagen weiter
+          Baustelle – Arbeiter bauen weiter     Rechtsklick Boden – hinlaufen
+          Knöpfe „Gold abbauen“ / „Holz fällen“ / „Jagen“ – nächstes Ziel automatisch
+          Gebäude ausgewählt + Rechtsklick – Sammelpunkt setzen
 
 Bauen:    Arbeiter auswählen → Gebäude-Knopf → Linksklick platzieren
           R – drehen   Shift – mehrere bauen   Rechtsklick / Esc – abbrechen
@@ -417,7 +443,7 @@ Bauen:    Arbeiter auswählen → Gebäude-Knopf → Linksklick platzieren
 Rathaus bildet Arbeiter aus, die Waffenschmiede Krieger.
 Wohnhäuser erhöhen die Bevölkerungsgrenze. Kosten sind Platzhalter.
 
-F1 – Hilfe schließen"""
+F11 – Vollbild an/aus     F1 – Hilfe schließen"""
 
 
 func _unhandled_input(event: InputEvent) -> void:

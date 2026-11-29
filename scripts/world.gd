@@ -636,6 +636,81 @@ func nearest_resource(p: Vector3, rtype: String, max_d: float) -> ResourceNode:
 	return best
 
 
+func nearest_prey(p: Vector3, max_d: float) -> Node3D:
+	var best: Node3D = null
+	var bd := max_d * max_d
+	for a in animals:
+		if a.type == "reh" and not a.dead:
+			var d: float = a.global_position.distance_squared_to(p)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+## Knopf „Gold abbauen“ / „Holz fällen“ / „Jagen“: nächstes Ziel automatisch.
+func auto_work(kind: String) -> void:
+	var count := 0
+	for u in selected_units():
+		if kind == "jagen" and u.type == "krieger":
+			var prey := nearest_prey(u.global_position, 200.0)
+			if prey:
+				u.cmd_attack(prey)
+				count += 1
+		elif u.def.gathers == kind:
+			var r := nearest_resource(u.global_position, kind, 250.0)
+			if r:
+				u.cmd_gather(r)
+				_flash_target(r)
+				count += 1
+	if count == 0:
+		Game.notify("Kein passendes Ziel in der Nähe.")
+	else:
+		Game.notify(_order_text(kind, count))
+
+
+func _order_text(kind: String, n: int) -> String:
+	var what: String = {"gold": "graben Gold", "holz": "fällen Holz", "jagen": "gehen jagen"}.get(kind, "arbeiten")
+	return "%d %s – alle %d s geht's zum Lager, dann weiter." % [n, what, int(Unit.WORK_TIME)] if kind != "jagen" else "%d %s – Beute kommt zum Rathaus, dann weiter." % [n, what]
+
+
+func _flash_target(t: Node3D) -> void:
+	if not is_instance_valid(t) or not t.has_method("set_selected"):
+		return
+	t.ring.visible = true
+	var tw := t.create_tween()
+	tw.tween_property(t.ring, "scale", Vector3(1.25, 1, 1.25), 0.15)
+	tw.tween_property(t.ring, "scale", Vector3.ONE, 0.15)
+	tw.tween_property(t.ring, "scale", Vector3(1.25, 1, 1.25), 0.15)
+	tw.tween_property(t.ring, "scale", Vector3.ONE, 0.15)
+	tw.tween_callback(func(): if is_instance_valid(t): t.ring.visible = t.selected)
+
+
+## Kann die aktuelle Auswahl mit diesem Ziel etwas anfangen?
+func action_for(target: Node3D) -> String:
+	if target == null:
+		return ""
+	var su := selected_units()
+	if su.is_empty():
+		return ""
+	match target.kind:
+		"resource":
+			for u in su:
+				if u.def.gathers == target.res_type:
+					return "Gold abbauen" if target.res_type == "gold" else "Holz fällen"
+		"animal":
+			if target.type == "reh":
+				for u in su:
+					if u.type == "krieger":
+						return "Jagen"
+		"building":
+			if not target.complete:
+				for u in su:
+					if u.def.can_build:
+						return "Weiterbauen"
+	return ""
+
+
 func population() -> int:
 	return units.size()
 
@@ -808,7 +883,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if build_type != "":
 			_update_ghost(mm.position)
 		else:
-			hud.set_hover(pick_entity(mm.position))
+			var he := pick_entity(mm.position)
+			hud.set_hover(he, action_for(he))
+			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if action_for(he) != "" else Input.CURSOR_ARROW)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var k := event as InputEventKey
 		match k.physical_keycode:
@@ -830,10 +907,16 @@ func _unhandled_input(event: InputEvent) -> void:
 						break
 			KEY_F1:
 				hud.toggle_help()
+			KEY_F11:
+				var w := get_window()
+				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else Window.MODE_FULLSCREEN
 
 
 func _click_select(mp: Vector2, add: bool) -> void:
 	var e := pick_entity(mp)
+	if e != null and action_for(e) != "":
+		command_target(e, ground_at_mouse(mp))
+		return
 	if e == null:
 		if not add:
 			set_selection([])
@@ -894,6 +977,9 @@ func command_target(target: Node3D, gp) -> void:
 				movers.append(u)
 		if movers.size() == su.size():
 			Game.notify("Diese Einheit kann hier nicht arbeiten.")
+		else:
+			_flash_target(target)
+			Game.notify(_order_text(target.res_type, su.size() - movers.size()))
 	elif target != null and target.kind == "building":
 		for u in su:
 			if not target.complete:
@@ -904,11 +990,15 @@ func command_target(target: Node3D, gp) -> void:
 			else:
 				movers.append(u)
 	elif target != null and target.kind == "animal" and target.type == "reh":
+		var n := 0
 		for u in su:
-			if u.type == "krieger":
-				u.cmd_attack(target)
+			if u.cmd_attack(target):
+				n += 1
 			else:
 				movers.append(u)
+		if n > 0:
+			_flash_target(target)
+			Game.notify(_order_text("jagen", n))
 	else:
 		movers = su
 	if movers.is_empty() or gp == null:
