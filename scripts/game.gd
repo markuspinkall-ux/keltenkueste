@@ -59,23 +59,24 @@ const UNITS := {
 # ---------------------------------------------------------------------------
 const BUILDINGS := {
 	"rathaus": {
-		"name": "Rathaus", "model": "res://assets/models/buildings/rathaus.glb",
-		"fit": 13.0, "radius": 5.8, "yaw": 0.0, "cost": {"holz": 400, "gold": 200}, "time": 60.0,
+		"name": "Rathaus", "model": "res://assets/models/village/hof3.glb",
+		"fit": 12.5, "radius": 5.8, "yaw": 0.0, "cost": {"holz": 400, "gold": 200}, "time": 60.0,
 		"pop": 10, "deposit": ["holz", "gold", "nahrung"], "trains": ["holzfaeller", "goldgraeber", "jaeger"],
 		"desc": "Herz der Kolonie. Lager für alle Rohstoffe, bildet Arbeiter aus. +10 Bevölkerung.",
 	},
 	"fachwerkhaus": {
-		"name": "Wohnhaus", "model": "res://assets/models/buildings/fachwerkhaus.glb",
+		"name": "Wohnhaus", "model": "res://assets/models/village/haus.glb",
+		"variants": [["res://assets/models/village/haus.glb", 8.0], ["res://assets/models/village/hof4.glb", 9.0]],
 		"fit": 7.5, "radius": 3.6, "yaw": 0.0, "cost": {"holz": 60}, "time": 15.0,
 		"pop": 5, "desc": "Fachwerk-Wohnhaus. +5 Bevölkerung.",
 	},
 	"fachwerkhof": {
-		"name": "Langhaus", "model": "res://assets/models/buildings/fachwerkhof.glb",
+		"name": "Langhaus", "model": "res://assets/models/village/hof1.glb",
 		"fit": 9.5, "radius": 4.4, "yaw": 0.0, "cost": {"holz": 110, "gold": 20}, "time": 22.0,
 		"pop": 9, "desc": "Großes Fachwerk-Langhaus. +9 Bevölkerung.",
 	},
 	"bauernhof": {
-		"name": "Bauernhof", "model": "res://assets/models/buildings/bauernhof.glb",
+		"name": "Bauernhof", "model": "res://assets/models/village/hof2.glb",
 		"fit": 14.0, "radius": 6.0, "yaw": 0.0, "cost": {"holz": 90}, "time": 25.0,
 		"desc": "Keltisches Gehöft. Die Bauern bestellen hier die Felder.",
 	},
@@ -105,9 +106,10 @@ const START_RES := {"holz": 250, "gold": 120, "nahrung": 200}
 
 const MODEL_PATHS := [
 	"res://assets/models/units/holzfaeller.glb", "res://assets/models/units/goldgraeber.glb",
-	"res://assets/models/units/krieger.glb", "res://assets/models/units/jaeger.glb", "res://assets/models/buildings/rathaus.glb",
-	"res://assets/models/buildings/fachwerkhaus.glb", "res://assets/models/buildings/fachwerkhof.glb",
-	"res://assets/models/buildings/bauernhof.glb", "res://assets/models/buildings/saegewerk.glb",
+	"res://assets/models/units/krieger.glb", "res://assets/models/units/jaeger.glb", "res://assets/models/village/hof3.glb",
+	"res://assets/models/village/haus.glb", "res://assets/models/village/hof4.glb", "res://assets/models/village/hof1.glb",
+	"res://assets/models/village/hof2.glb", "res://assets/models/village/brunnen.glb", "res://assets/models/village/statue.glb",
+	"res://assets/models/buildings/saegewerk.glb",
 	"res://assets/models/buildings/holzlager.glb", "res://assets/models/buildings/schmiede.glb",
 	"res://assets/models/nature/goldmine.glb", "res://assets/models/nature/baeume.glb",
 	"res://assets/models/nature/baum_weiss.glb", "res://assets/models/nature/baumstuempfe.glb",

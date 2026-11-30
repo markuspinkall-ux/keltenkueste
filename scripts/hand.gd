@@ -303,8 +303,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				lmb = true
 				picked_this_press = false
-				if held == null and cargo > 0:
+				if held == null and cargo > 0 and (hover == null or world.near_village(ground)):
 					_drop_cargo()
+					picked_this_press = true
+				elif held == null and cargo > 0:
+					# Ladung loslassen, um etwas anderes zu greifen (z. B. einen Ertrinkenden)
+					Game.notify("Du lässt %s fallen, um zuzugreifen." % ("das Holz" if cargo_type == "holz" else "die Fische"))
+					cargo = 0
+					cargo_type = ""
+					_update_bundle()
+					_grab(hover)
 					picked_this_press = true
 				elif held == null and hover and world.quest and world.quest.is_giver(hover):
 					# Dorfbewohner mit Ausrufezeichen: Anliegen anhören
@@ -327,6 +335,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			if mb.pressed and held:
 				_place()
+			elif mb.pressed and held == null and cargo == 0 and hover and world.quest and is_instance_valid(world.quest) and world.quest.gold_targets.has(hover):
+				# Auftragsziele lassen sich auch mit der rechten Taste greifen
+				_grab(hover)
 			else:
 				rmb = mb.pressed and held == null
 			get_viewport().set_input_as_handled()

@@ -42,7 +42,15 @@ func setup(w: Node, t: String, pos: Vector3, yaw: float, built: bool) -> void:
 
 	model_root = Node3D.new()
 	add_child(model_root)
-	model = Game.make_model(def.model, "xz", def.fit, def.yaw)
+	var path: String = def.model
+	var fit: float = def.fit
+	if def.has("variants"):
+		# feste Variante je Bauplatz – bleibt beim Laden gleich
+		var vs: Array = def.variants
+		var v: Array = vs[absi(int(round(pos.x * 7.0 + pos.z * 13.0))) % vs.size()]
+		path = v[0]
+		fit = v[1]
+	model = Game.make_model(path, "xz", fit, def.yaw)
 	model_root.add_child(model)
 	model.position.y = -0.35   # leicht einsinken lassen gegen Schweben
 	model_h = (model.get_meta("size") as Vector3).y

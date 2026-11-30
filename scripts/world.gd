@@ -167,6 +167,51 @@ func _spawn_village() -> void:
 		var b := spawn_building(v[0], p, yaw, true)
 		b.ground_h = p.y
 	_spawn_campfire(c + Vector3(0, 0, 14))
+	_spawn_plaza(c)
+
+
+## Dorfmitte: Statue der Göttin auf einem Steinsockel und der Dorfbrunnen.
+func _spawn_plaza(c: Vector3) -> void:
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.5, 0.49, 0.46)
+	stone.roughness = 0.95
+	# Statue
+	var sp := c + Vector3(0, 0, 4.5)
+	sp.y = terrain.height_at(sp.x, sp.z)
+	terrain.paint_dirt(sp, 3.5, 1.0)
+	var statue := Node3D.new()
+	statue.name = "Statue"
+	statue.position = sp
+	add_child(statue)
+	for k in 2:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(2.2 - k * 0.5, 0.45, 2.2 - k * 0.5)
+		mi.mesh = bm
+		mi.material_override = stone
+		mi.position.y = 0.05 + k * 0.45
+		statue.add_child(mi)
+	var fig := Game.make_model("res://assets/models/village/statue.glb", "y", 4.2, 0.0)
+	fig.position.y = 1.1
+	statue.add_child(fig)
+	statue.rotation.y = atan2(0.0, 1.0)   # blickt zum Lagerfeuer
+	statue.set_meta("radius", 1.6)
+	blockers.append(statue)
+	decorations.append(statue)
+	# Brunnen
+	var wp := c + Vector3(-9, 0, 8)
+	wp.y = terrain.height_at(wp.x, wp.z)
+	terrain.paint_dirt(wp, 3.5, 1.0)
+	var well := Node3D.new()
+	well.name = "Brunnen"
+	well.position = wp
+	add_child(well)
+	var wm := Game.make_model("res://assets/models/village/brunnen.glb", "xz", 3.0, 0.0)
+	wm.position.y = -0.1
+	well.add_child(wm)
+	well.set_meta("radius", 1.8)
+	blockers.append(well)
+	decorations.append(well)
 
 
 func _spawn_campfire(p: Vector3) -> void:
@@ -486,6 +531,9 @@ func _quest_test(mode: String) -> void:
 	if mode == "jaeger":
 		await _quest_test_hunter()
 		return
+	if mode == "greifen":
+		await _pick_test()
+		return
 	var dir := "/tmp/quest_" + mode
 	DirAccess.make_dir_recursive_absolute(dir)
 	await get_tree().create_timer(1.0).timeout
@@ -532,6 +580,34 @@ func _quest_test(mode: String) -> void:
 	await get_tree().create_timer(8.0).timeout
 	await Game.snap(dir + "/20_danach.png")
 	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment)
+	get_tree().quit()
+
+
+## Test: Ertrinkenden aus der Ferne, leicht daneben und mit Fischen in der Hand greifen.
+func _pick_test() -> void:
+	var q: QuestBrother = quest
+	q.auto_advance = 0.1
+	await q.start()
+	rig.center_on(q.sea_pos)
+	rig.target_dist = 70.0
+	rig.dist = 70.0
+	await get_tree().create_timer(1.5).timeout
+	hand.cargo_type = "fisch"
+	hand.cargo = 30
+	hand._update_bundle()
+	var sp := rig.cam.unproject_position(q.brother.global_position) + Vector2(38, 30)
+	get_viewport().warp_mouse(sp)
+	await get_tree().create_timer(1.0).timeout
+	print("PICKTEST hover=", hand.hover.name if hand.hover else "nichts", " hand-boden=", hand.ground, " bruder=", q.brother.global_position)
+	await Game.snap("/tmp/picktest_hover.png")
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = sp
+	hand._unhandled_input(ev)
+	await get_tree().create_timer(0.8).timeout
+	print("PICKTEST gehalten=", hand.held.name if hand.held else "nichts", " fracht=", hand.cargo)
+	await Game.snap("/tmp/picktest_held.png")
 	get_tree().quit()
 
 
@@ -732,16 +808,31 @@ func pick_grabbable(mp: Vector2) -> Node3D:
 	for a in carcasses:
 		if is_instance_valid(a) and a.can_be_grabbed():
 			cands.append(a)
+	# Fangradius: Die Hand greift auch, wenn sie nicht genau auf dem Ziel steht –
+	# auf dem Bildschirm (mind. 34 px) und in der Welt (wächst mit dem Kamera-Abstand).
+	var g = ground_at_mouse(mp)
+	var world_tol := 2.5 + rig.dist * 0.06
+	var gold: Array = quest.gold_targets if quest and is_instance_valid(quest) else []
 	for e in cands:
 		var pos: Vector3 = e.global_position
 		if cam.is_position_behind(pos):
 			continue
 		var b := cam.unproject_position(pos)
 		var t := cam.unproject_position(pos + Vector3.UP * e.pick_height)
-		var r := maxf((cam.unproject_position(pos + right * e.radius) - b).length(), 12.0)
-		if mp.x < minf(b.x, t.x) - r or mp.x > maxf(b.x, t.x) + r or mp.y < minf(b.y, t.y) - r * 0.4 or mp.y > maxf(b.y, t.y) + r * 0.5:
+		var r := maxf((cam.unproject_position(pos + right * e.radius) - b).length(), 34.0)
+		var near_world := false
+		var wd := INF
+		if g != null:
+			wd = Vector2(pos.x - g.x, pos.z - g.z).length()
+			near_world = wd < e.radius + world_tol
+		var on_screen := not (mp.x < minf(b.x, t.x) - r or mp.x > maxf(b.x, t.x) + r or mp.y < minf(b.y, t.y) - r * 0.6 or mp.y > maxf(b.y, t.y) + r * 0.6)
+		if not on_screen and not near_world:
 			continue
-		var score: float = cam.global_position.distance_to(pos) + (0.0 if e.kind == "unit" else (2.0 if e.kind == "animal" else 4.0))
+		# nächstes Ziel zum Mauszeiger gewinnt; Auftragsziele (golden) haben Vorrang
+		var sd: float = Geometry2D.get_closest_point_to_segment(mp, b, t).distance_to(mp)
+		var score: float = sd + (0.0 if e.kind == "unit" else (6.0 if e.kind == "animal" else 12.0))
+		if gold.has(e):
+			score -= 60.0
 		if score < best_score:
 			best_score = score
 			best = e
@@ -889,6 +980,10 @@ func tree_under(p: Vector3, r: float) -> Node3D:
 
 ## Ladung aus der Gotteshand im Dorf ablegen -> Vorrat, Glaube und Liebe steigen.
 ## Holz kommt in den Holzvorrat, Fisch wird zu Nahrung.
+func near_village(p: Vector3) -> bool:
+	return Vector2(p.x - village_center().x, p.z - village_center().z).length() <= 60.0
+
+
 func deliver_cargo(p: Vector3, type: String, amount: int) -> bool:
 	if amount <= 0:
 		return false
@@ -986,7 +1081,15 @@ func _try_birth() -> void:
 # ====================================================================== Eingabe
 func ground_at_mouse(mp: Vector2) -> Variant:
 	var cam := rig.cam
-	return terrain.raycast(cam.project_ray_origin(mp), cam.project_ray_normal(mp))
+	var o := cam.project_ray_origin(mp)
+	var d := cam.project_ray_normal(mp)
+	var hit = terrain.raycast(o, d)
+	# Über dem Meer zählt die Wasseroberfläche – nicht der Meeresgrund darunter
+	if d.y < -0.001 and (hit == null or (hit as Vector3).y < Game.SEA_LEVEL):
+		var t := (Game.SEA_LEVEL - o.y) / d.y
+		if t > 0.0:
+			return o + d * t
+	return hit
 
 
 func _unhandled_input(event: InputEvent) -> void:
