@@ -32,6 +32,22 @@ core=band&(np.abs(P[:,0]-CX)<half*0.75)
 zfront=np.percentile(P[core,2],92)+0.012
 print("Schulterbreite",round(half,3),"Band",round(ylow,3),round(ytop,3),"Rumpf vorn",round(zfront,3))
 geo_arm=band&((np.abs(P[:,0]-CX)>half)|((P[:,2]>zfront)&(np.abs(P[:,0]-CX)>0.05)))
+# Hängende Arme (Ruhepose Arme unten): weicher Übergang je nach Abstand zur Knochenkette
+dv=la-JPOS['LeftHand']
+soft=None
+if abs(dv[1])>2*abs(dv[0]):
+    def segd(X,a,b):
+        ab=b-a; t=np.clip(((X-a)@ab)/(ab@ab),0,1); return np.linalg.norm(X-(a+t[:,None]*ab),axis=1)
+    segs=[]
+    for sd in ['Left','Right']:
+        A,Fo,Hd=JPOS[sd+'Arm'],JPOS[sd+'ForeArm'],JPOS[sd+'Hand']
+        # Hand: größerer Radius (Hände liegen oft vor der Knochenlinie)
+        segs+= [segd(P,A,Fo),segd(P,Fo,Hd),segd(P,Hd,Hd+(Hd-Fo)/np.linalg.norm(Hd-Fo)*0.09)*0.65]
+    dd=np.minimum.reduce(segs)
+    soft=np.clip((0.062-dd)/(0.062-0.038),0,1)
+    soft=soft*soft*(3-2*soft)
+    geo_arm=soft>0.5
+    print("hängende Arme (weicher Übergang)")
 frac=np.bincount(lab,geo_arm)/np.bincount(lab)
 geo_arm=np.where(frac[lab]>0.6,True,np.where(frac[lab]<0.15,False,geo_arm))
 strip=has&~geo_arm
@@ -40,15 +56,24 @@ np.save('geo_arm.npy',geo_arm)
 print("Armgewichte bei",has.sum(),"Vertices, entfernt bei",strip.sum())
 def spine_for(y):
     return bi['Spine2'] if y>JPOS['Spine2'][1] else (bi['Spine1'] if y>JPOS['Spine1'][1] else (bi['Spine'] if y>JPOS['Spine'][1] else bi['Hips']))
-for v in np.nonzero(strip)[0]:
+if soft is not None:
+    todo=np.nonzero(has)[0]
+else:
+    todo=np.nonzero(strip)[0]
+for v in todo:
+    keep=1.0 if soft is None else soft[v]
+    if soft is None: keep=0.0
     sp=spine_for(P[v,1]); w={}
     for k in range(4):
         if Wt[v,k]<=0: continue
-        jn=sp if J[v,k] in armb else J[v,k]
-        w[jn]=w.get(jn,0)+Wt[v,k]
+        if J[v,k] in armb:
+            if keep>0: w[J[v,k]]=w.get(J[v,k],0)+Wt[v,k]*keep
+            w[sp]=w.get(sp,0)+Wt[v,k]*(1-keep)
+        else:
+            w[J[v,k]]=w.get(J[v,k],0)+Wt[v,k]
     items=sorted(w.items(),key=lambda x:-x[1])[:4]
     J[v]=0; Wt[v]=0
-    s=sum(x[1] for x in items)
-    for k,(jn,ww) in enumerate(items): J[v,k]=jn; Wt[v,k]=ww/s
+    s_=sum(x[1] for x in items)
+    for k,(jn,ww) in enumerate(items): J[v,k]=jn; Wt[v,k]=ww/s_
 d[oj:oj+J.nbytes]=J.astype(J.dtype).tobytes(); d[ow:ow+Wt.nbytes]=Wt.astype(np.float32).tobytes()
 open(dst,'wb').write(d)

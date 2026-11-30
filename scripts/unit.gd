@@ -98,6 +98,14 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	model = Game.make_model(mpath, "y", mh, def.yaw)
 	pivot.add_child(model)
 	rig_style = "jaeger" if mpath.contains("jaeger") else "standard"
+	if skel and rig_style == "standard":
+		# Ruhepose mit hängenden Armen: Arme bleiben ruhig (Ärmel und Kleid sind dort verwachsen)
+		var a := skel.find_bone("mixamorig_LeftArm")
+		var h := skel.find_bone("mixamorig_LeftHand")
+		if a >= 0 and h >= 0:
+			var dv := skel.get_bone_global_rest(h).origin - skel.get_bone_global_rest(a).origin
+			if absf(dv.y) > 2.0 * absf(dv.x):
+				rig_style = "haengend"
 	anim_player = _find_anim(model)
 	skel = _find_skel(model)
 	if skel:
@@ -718,6 +726,10 @@ func _animate_skeleton(delta: float) -> void:
 	_rot("Head", Quaternion(Vector3.RIGHT, bend_amt * 0.3))
 	# Arme: Ruhepose des Modells = Bogen gespannt. Entspannt: Bogenarm bleibt (Bogen
 	# hängt senkrecht neben dem Körper), die Pfeilhand wird gesenkt.
+	if rig_style == "haengend":
+		pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25
+		_rot("Spine", Quaternion(Vector3.UP, sin(p) * 0.06 * w))
+		return
 	if rig_style != "jaeger":
 		# Standard-Ruhepose: Arme seitlich/vorn -> entspannt senken, beim Gehen pendeln
 		var sw := sin(p) * 0.22 * w

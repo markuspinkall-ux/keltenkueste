@@ -306,6 +306,7 @@ func _spawn_villagers() -> void:
 const VILLAGER_LOOKS := {
 	"Eithne": ["res://assets/models/units/frau.glb", 2.4, true],
 	"Aine": ["res://assets/models/units/frau2.glb", 2.4, true],
+	"Niamh": ["res://assets/models/units/frau3.glb", 2.4, true],
 }
 
 
