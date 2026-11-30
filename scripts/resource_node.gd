@@ -1,6 +1,8 @@
 class_name ResourceNode
 extends Node3D
 ## Rohstoffquelle: Baum (Holz) oder Goldmine (Gold).
+## Bäume werden beim Abbau sichtbar kleiner ("Wald dünnt aus"), erholen sich
+## langsam und wachsen aus dem Stumpf nach.
 
 var kind := "resource"
 var res_type := "holz"
@@ -16,6 +18,14 @@ var selected := false
 var ring: MeshInstance3D
 var _shake := 0.0
 var _label: Label3D
+const REGEN_PER_SEC := 0.25        # Holz pro Sekunde für angeschlagene Bäume
+const REGROW_DELAY := 180.0        # Sekunden, bis aus dem Stumpf ein neuer Baum treibt
+const GROW_TIME := 90.0            # Sekunden vom Setzling zum ausgewachsenen Baum
+var regrow_info := {}              # {"path", "fit", "size"} – vom Welt-Skript gesetzt
+var _regen_acc := 0.0
+var _regrow_t := 0.0
+var _growing := 0.0                # 0 = nicht im Wachstum, sonst Fortschritt 0..1
+var _stump: Node3D
 
 
 func setup(w: Node, rtype: String, model_node: Node3D, amt: int, r: float, name_text: String) -> void:
@@ -63,7 +73,8 @@ func set_amount(a: int) -> void:
 		world.on_resource_depleted(self)
 		if res_type == "holz":
 			model.queue_free()
-			add_child(Game.make_model("res://assets/models/nature/baumstamm.glb", "xz", 1.6, randf() * 360.0, 120.0))
+			_stump = Game.make_model("res://assets/models/nature/baumstamm.glb", "xz", 1.6, randf() * 360.0, 120.0)
+			add_child(_stump)
 
 
 func shake() -> void:
@@ -71,11 +82,49 @@ func shake() -> void:
 
 
 func _process(delta: float) -> void:
-	if _shake > 0.0 and res_type == "holz" and not depleted:
+	if res_type != "holz":
+		return
+	if depleted:
+		# Stumpf: nach einer Weile treibt ein neuer Baum aus
+		if not regrow_info.is_empty():
+			_regrow_t += delta
+			if _regrow_t >= REGROW_DELAY:
+				_regrow()
+		return
+	if _shake > 0.0:
 		_shake = maxf(_shake - delta * 3.0, 0.0)
 		model.rotation.z = sin(_shake * 30.0) * 0.025 * _shake
-	elif not depleted:
+	else:
 		model.rotation.z = 0.0
+	# Erholung angeschlagener Bäume
+	if amount < max_amount and _growing == 0.0:
+		_regen_acc += REGEN_PER_SEC * delta
+		if _regen_acc >= 1.0:
+			amount = mini(max_amount, amount + int(_regen_acc))
+			_regen_acc = fmod(_regen_acc, 1.0)
+	# Wachstum vom Setzling
+	if _growing > 0.0:
+		_growing = minf(_growing + delta / GROW_TIME, 1.0)
+		amount = maxi(amount, int(max_amount * _growing))
+		if _growing >= 1.0:
+			_growing = 0.0
+	# Sichtbar ausdünnen: Baum schrumpft mit dem Holzvorrat
+	var target := lerpf(0.45, 1.0, float(amount) / max_amount)
+	var cur := model.scale.x
+	model.scale = Vector3.ONE * lerpf(cur, target, clampf(delta * 3.0, 0.0, 1.0))
+
+
+func _regrow() -> void:
+	_regrow_t = 0.0
+	if _stump and is_instance_valid(_stump):
+		_stump.queue_free()
+	model = Game.make_model(regrow_info.path, regrow_info.fit, regrow_info.size, randf() * 360.0, 260.0)
+	model.scale = Vector3.ONE * 0.2
+	add_child(model)
+	depleted = false
+	amount = int(max_amount * 0.15)
+	_growing = 0.15
+	world.on_resource_regrown(self)
 
 
 func _deplete() -> void:
@@ -89,10 +138,11 @@ func _deplete() -> void:
 		tw.tween_property(model, "rotation:z", dir * PI * 0.48, 1.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_interval(1.5)
 		tw.tween_property(model, "position:y", -6.0, 2.5)
+		var old_model := model
 		tw.tween_callback(func():
-			model.queue_free()
-			var stump: Node3D = Game.make_model("res://assets/models/nature/baumstamm.glb", "xz", 1.6, randf() * 360.0, 120.0)
-			add_child(stump)
+			old_model.queue_free()
+			_stump = Game.make_model("res://assets/models/nature/baumstamm.glb", "xz", 1.6, randf() * 360.0, 120.0)
+			add_child(_stump)
 		)
 	else:
 		_label = Label3D.new()

@@ -4,11 +4,13 @@ extends Node3D
 ##   Klick auf Dorfbewohner/Stein   -> aufheben
 ##   Linke Taste halten, Maus ziehen, loslassen -> werfen (langsam = absetzen)
 ##   Rechtsklick                    -> vorsichtig absetzen
-##   Rechte Taste halten und über Wald streichen -> Holz ernten (bis 100)
-##   Klick mit Holz in der Hand im Dorf -> Holz dem Volk schenken (Liebe)
+##   Rechte Taste halten und über Wald / Fischschwarm streichen -> Holz bzw. Fische
+##   aufnehmen (höchstens 100 Holz bzw. 60 Fische pro Hand)
+##   Klick mit Ladung in der Hand im Dorf -> dem Volk schenken (Liebe)
 ##   Linke Taste auf freiem Land halten und ziehen -> Land greifen, Ansicht verschieben
 
 const SKIN := Color(0.93, 0.6, 0.36)
+const CAPACITY := {"holz": 100, "fisch": 60}
 
 var world: Node
 var visual: Node3D
@@ -26,13 +28,15 @@ var has_ground := false
 var hist: Array = []          # [Zeit, Position] der letzten Bewegungen
 var scale_f := 1.0
 var _wobble := 0.0
-const WOOD_MAX := 100
-var wood := 0
+var cargo_type := ""
+var cargo := 0
 var rmb := false
 var harvesting := false
 var harvest_t := 0.0
+var _full_warned := false
 var bundle: Node3D
 var _logs: Array = []
+var _fish: Array = []
 
 
 func setup(w: Node) -> void:
@@ -58,7 +62,7 @@ func _build() -> void:
 	palm.scale = Vector3(1.2, 0.46, 1.1)
 	palm.material_override = mat
 	visual.add_child(palm)
-	# Handgelenk / Unterarm Richtung Kamera
+	# Handgelenk
 	var arm := MeshInstance3D.new()
 	var am := CylinderMesh.new()
 	am.top_radius = 0.28
@@ -76,10 +80,10 @@ func _build() -> void:
 	for f in 4:
 		fingers.append(_finger(mat, Vector3(xs[f], 0.04, -0.52 + absf(xs[f]) * 0.18), lens[f], 0.15 - absf(xs[f]) * 0.03, deg_to_rad(-xs[f] * 28.0)))
 	# Daumen seitlich
-	var th := _finger(mat, Vector3(0.62, -0.02, 0.0), [0.4, 0.32], 0.16, deg_to_rad(-62))
-	fingers.append(th)
+	fingers.append(_finger(mat, Vector3(0.62, -0.02, 0.0), [0.4, 0.32], 0.16, deg_to_rad(-62)))
 	visual.rotation.x = deg_to_rad(-8)
-	# Holzbündel, das unter der Hand hängt
+
+	# Ladung, die unter der Hand hängt: Holzbündel oder Fische
 	bundle = Node3D.new()
 	bundle.position = Vector3(0, -0.75, -0.2)
 	add_child(bundle)
@@ -99,17 +103,32 @@ func _build() -> void:
 		lg.visible = false
 		bundle.add_child(lg)
 		_logs.append(lg)
-	# alle Teile werfen Schatten (Standard)
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.72, 0.8, 0.86)
+	fm.metallic = 0.7
+	fm.roughness = 0.25
+	for i in 8:
+		var fi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.16
+		sm.height = 0.32
+		fi.mesh = sm
+		fi.material_override = fm
+		fi.scale = Vector3(0.6, 0.55, 1.7)
+		fi.position = Vector3(randf_range(-0.35, 0.35), (i / 4) * 0.2, randf_range(-0.35, 0.35))
+		fi.rotation.y = randf() * TAU
+		fi.visible = false
+		bundle.add_child(fi)
+		_fish.append(fi)
 
 
 func _finger(mat: Material, base: Vector3, lens: Array, rad: float, yaw: float) -> Array:
 	var joints := []
-	var parent: Node3D = visual
 	var root := Node3D.new()
 	root.position = base
 	root.rotation.y = yaw
 	visual.add_child(root)
-	parent = root
+	var parent: Node3D = root
 	for l in lens:
 		var j := Node3D.new()
 		parent.add_child(j)
@@ -131,6 +150,18 @@ func _finger(mat: Material, base: Vector3, lens: Array, rad: float, yaw: float) 
 
 
 # ------------------------------------------------------------------ Ablauf
+func _over_sea() -> bool:
+	return world.terrain.height_at(ground.x, ground.z) < Game.SEA_LEVEL - 0.5
+
+
+func _source_under() -> Node3D:
+	if not has_ground:
+		return null
+	if _over_sea():
+		return world.fish_under(ground, 2.0 * scale_f)
+	return world.tree_under(ground, 2.5 * scale_f)
+
+
 func _process(delta: float) -> void:
 	if world.paused:
 		return
@@ -166,6 +197,7 @@ func _process(delta: float) -> void:
 		hist.pop_front()
 
 	# Was liegt unter der Hand?
+	var src := _source_under()
 	if held == null and not dragging_land:
 		var e: Node3D = world.pick_grabbable(mp)
 		if e != hover:
@@ -174,29 +206,46 @@ func _process(delta: float) -> void:
 			hover = e
 			if hover:
 				hover.set_selected(true)
-		world.hud.set_focus(hover)
+		world.hud.set_focus(hover if hover else src)
 	else:
 		world.hud.set_focus(held)
 
-	# Holz ernten: rechte Taste halten und über Bäume streichen
+	# Ernten: rechte Taste halten und über Wald oder Fischschwarm streichen.
+	# Je länger, desto mehr wird abgetragen – bis der Wald licht bzw. der Schwarm leer ist.
 	harvesting = false
-	if rmb and held == null and has_ground and wood < WOOD_MAX:
-		var tree: Node3D = world.tree_under(ground, 2.5 * scale_f)
-		if tree:
+	if rmb and held == null and src:
+		var t: String = src.res_type
+		if cargo > 0 and cargo_type != t:
+			if not _full_warned:
+				Game.notify("Deine Hand trägt schon etwas anderes – bring es erst ins Dorf.")
+				_full_warned = true
+		elif cargo < CAPACITY[t]:
 			harvesting = true
 			harvest_t -= delta
 			if harvest_t <= 0.0:
 				harvest_t = 0.12
-				var got: int = tree.take(mini(3, WOOD_MAX - wood))
+				var got: int = src.take(mini(3, CAPACITY[t] - cargo))
 				if got > 0:
-					wood += got
-					tree.shake()
+					cargo_type = t
+					cargo += got
+					src.shake()
 					_update_bundle()
+					if cargo >= CAPACITY[t]:
+						Game.notify("Deine Hand ist voll (%d). Klicke im Dorf, um es zu verschenken." % cargo)
+	if not rmb:
+		_full_warned = false
+	# Gefangene Fische zappeln
+	if cargo_type == "fisch":
+		for i in _fish.size():
+			_fish[i].rotation.z = sin(_wobble * 14.0 + i) * 0.4
+
 	# Finger
 	if harvesting:
 		curl_target = 0.7 + sin(_wobble * 18.0) * 0.15
 	elif held:
 		curl_target = 0.95
+	elif cargo > 0:
+		curl_target = 0.6
 	elif dragging_land:
 		curl_target = 0.75
 	elif hover:
@@ -218,14 +267,19 @@ func _process(delta: float) -> void:
 
 
 func _update_bundle() -> void:
-	var n := int(ceil(wood / float(WOOD_MAX) * _logs.size()))
+	var cap: int = CAPACITY.get(cargo_type, 100)
+	var nl := int(ceil(cargo / float(cap) * _logs.size())) if cargo_type == "holz" else 0
+	var nf := int(ceil(cargo / float(cap) * _fish.size())) if cargo_type == "fisch" else 0
 	for i in _logs.size():
-		_logs[i].visible = i < n
+		_logs[i].visible = i < nl
+	for i in _fish.size():
+		_fish[i].visible = i < nf
 
 
-func _drop_wood() -> void:
-	if world.deliver_wood(ground, wood):
-		wood = 0
+func _drop_cargo() -> void:
+	if world.deliver_cargo(ground, cargo_type, cargo):
+		cargo = 0
+		cargo_type = ""
 		_update_bundle()
 
 
@@ -249,8 +303,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				lmb = true
 				picked_this_press = false
-				if held == null and wood > 0:
-					_drop_wood()
+				if held == null and cargo > 0:
+					_drop_cargo()
 					picked_this_press = true
 				elif held == null:
 					if hover and is_instance_valid(hover) and hover.can_be_grabbed():

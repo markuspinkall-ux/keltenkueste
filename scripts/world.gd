@@ -40,6 +40,7 @@ var resources: Array = []
 var resource_list: Array = []
 var animals: Array = []
 var stones: Array = []
+var fish_schools: Array = []
 var blockers: Array = []
 var decorations: Array = []
 var selected: Array = []
@@ -70,6 +71,7 @@ func _ready() -> void:
 	_spawn_village()
 	_spawn_nature()
 	_spawn_stones()
+	_spawn_fish()
 	_spawn_animals()
 
 	rig = CameraRig.new()
@@ -302,6 +304,51 @@ func on_building_complete(b: Node3D) -> void:
 func on_resource_depleted(r: ResourceNode) -> void:
 	resources.erase(r)
 	_obstacles_dirty = true
+
+
+func on_resource_regrown(r: ResourceNode) -> void:
+	if not resources.has(r):
+		resources.append(r)
+	_obstacles_dirty = true
+
+
+func _spawn_fish() -> void:
+	# Schwärme im Meer rund um die Startinsel und bei den anderen Inseln
+	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
+	var pts: Array = []
+	var tries := 0
+	while pts.size() < 16 and tries < 6000:
+		tries += 1
+		var x := rng.randf_range(-300.0, 300.0)
+		var z := rng.randf_range(-300.0, 300.0)
+		if pts.size() < 9:
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(160.0, 210.0)
+			x = start2.x + cos(a) * r
+			z = start2.y + sin(a) * r
+		var h := terrain.height_at(x, z)
+		if h > -2.5 or h < -12.5 or not terrain.in_bounds(x, z, 12.0) or not _far_from(Vector2(x, z), pts, 35.0):
+			continue
+		pts.append(Vector2(x, z))
+		var f := FishSchool.new()
+		f.name = "Fischschwarm"
+		f.position = Vector3(x, Game.SEA_LEVEL, z)
+		add_child(f)
+		f.setup(self)
+		fish_schools.append(f)
+
+
+func fish_under(p: Vector3, r: float) -> Node3D:
+	var best: Node3D = null
+	var bd := INF
+	for f in fish_schools:
+		if f.depleted:
+			continue
+		var d := Vector2(f.global_position.x - p.x, f.global_position.z - p.z).length()
+		if d < f.radius + r and d < bd:
+			bd = d
+			best = f
+	return best
 
 
 func on_animal_died(a: Animal) -> void:
@@ -585,23 +632,26 @@ func tree_under(p: Vector3, r: float) -> Node3D:
 	return best
 
 
-## Holz aus der Gotteshand im Dorf ablegen -> Vorrat, Glaube und Liebe steigen.
-func deliver_wood(p: Vector3, amount: int) -> bool:
+## Ladung aus der Gotteshand im Dorf ablegen -> Vorrat, Glaube und Liebe steigen.
+## Holz kommt in den Holzvorrat, Fisch wird zu Nahrung.
+func deliver_cargo(p: Vector3, type: String, amount: int) -> bool:
 	if amount <= 0:
 		return false
 	if Vector2(p.x - village_center().x, p.z - village_center().z).length() > 60.0:
-		Game.notify("Lege das Holz im Dorf ab – dort brauchen es deine Leute.")
+		Game.notify("Lege die Gabe im Dorf ab – dort brauchen sie deine Leute.")
 		return false
-	Game.add_res("holz", amount)
-	var love := amount * 0.08
+	var res := "holz" if type == "holz" else "nahrung"
+	Game.add_res(res, amount)
+	var love := amount * (0.08 if type == "holz" else 0.12)
 	Game.add_alignment(love)
 	Game.add_faith(amount * 0.02)
-	float_text(p + Vector3.UP * 3.0, "+%d Holz" % amount, Game.RES_COLORS["holz"])
+	var what := "Holz" if type == "holz" else "Nahrung (Fisch)"
+	float_text(p + Vector3.UP * 3.0, "+%d %s" % [amount, what], Game.RES_COLORS[res])
 	world_text_faith(p + Vector3.UP * 1.5, amount * 0.02, love)
 	for u in units:
 		if u.vmode == Villager.V.NORMAL and u.visible and u.global_position.distance_to(p) < 25.0 and randf() < 0.5:
 			float_text(u.global_position + Vector3.UP * 3.0, ["Danke!", "Gesegnet seist du!", "Ein Wunder!"][randi() % 3], Color(0.7, 1.0, 0.7))
-	Game.notify("Das Volk dankt dir für %d Holz." % amount)
+	Game.notify("Das Volk dankt dir für %d %s." % [amount, what])
 	return true
 
 
@@ -738,6 +788,10 @@ func save_game() -> void:
 		if not s.sunk:
 			sl.append([s.global_position.x, s.global_position.z, s.size])
 	d["stones"] = sl
+	var fl := []
+	for f in fish_schools:
+		fl.append(f.amount)
+	d["fish"] = fl
 	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
 	if f == null:
 		Game.notify("Speichern fehlgeschlagen!")
@@ -810,6 +864,10 @@ func load_game() -> void:
 		s.setup(self, float(sd[2]), _rock_meshes[rng.randi() % _rock_meshes.size()])
 		s.global_position = Vector3(sd[0], terrain.height_at(sd[0], sd[1]), sd[1])
 		stones.append(s)
+	var fa: Array = d.get("fish", [])
+	for i in mini(fa.size(), fish_schools.size()):
+		fish_schools[i].amount = float(fa[i])
+		fish_schools[i].depleted = fish_schools[i].amount < 1.0
 	rig.center_on(_a3(d.camera.focus))
 	rig.yaw = float(d.camera.yaw)
 	rig.target_dist = float(d.camera.dist)
@@ -966,10 +1024,12 @@ func _spawn_nature() -> void:
 			tr.name = "Fichtengruppe"
 			var mdl := Game.make_model("res://assets/models/nature/baeume.glb", "xz", 12.0 * sc, 0.0, 260.0)
 			tr.setup(self, "holz", mdl, 250, 3.6 * sc, "Fichtengruppe")
+			tr.regrow_info = {"path": "res://assets/models/nature/baeume.glb", "fit": "xz", "size": 12.0 * sc}
 		else:
 			tr.name = "Bluetenbaum"
 			var mdl2 := Game.make_model("res://assets/models/nature/baum_weiss.glb", "y", 12.0 * sc, 0.0, 260.0)
 			tr.setup(self, "holz", mdl2, 120, 1.3 * sc, "Weißer Blütenbaum")
+			tr.regrow_info = {"path": "res://assets/models/nature/baum_weiss.glb", "fit": "y", "size": 12.0 * sc}
 		resources.append(tr)
 		resource_list.append(tr)
 		decorations.append(tr)
@@ -1383,10 +1443,16 @@ func _hand_test() -> void:
 	var got := 0
 	for _i in 20:
 		got += tree.take(3)
-	hand.wood = got
-	hand._update_bundle()
-	var ok := deliver_wood(village_center() + Vector3(5, 0, 5), hand.wood)
-	print("TEST Holz geerntet=", got, " abgegeben=", ok, " holz=", Game.res.holz, " gesinnung=", Game.alignment)
+	var ok := deliver_cargo(village_center() + Vector3(5, 0, 5), "holz", got)
+	print("TEST Holz geerntet=", got, " abgegeben=", ok, " holz=", Game.res.holz, " gesinnung=", Game.alignment, " baum vorrat=", tree.amount, "/", tree.max_amount)
+	var fs: FishSchool = fish_schools[0]
+	var fgot := 0
+	for _i in 30:
+		fgot += fs.take(3)
+	var fok := deliver_cargo(village_center() + Vector3(5, 0, 5), "fisch", mini(fgot, 60))
+	print("TEST Fische geschöpft=", fgot, " schwarm=", fs.amount, " abgegeben=", fok, " nahrung=", Game.res.nahrung)
+	rig.center_on(fish_schools[1].global_position)
+	rig.target_dist = 26.0
 	# harter Wurf -> Verletzung/Tod
 	var v2: Villager = units[3]
 	v2.pick_up()
@@ -1394,3 +1460,5 @@ func _hand_test() -> void:
 	v2.release(Vector3(0, -30, 0))
 	await get_tree().create_timer(1.5).timeout
 	print("TEST harter Wurf: modus=", v2.vmode, " hp=", v2.hp, " gesinnung=", Game.alignment, " einwohner=", population())
+	await get_tree().create_timer(5.0).timeout
+	print("TEST Schwarm nach Erholung: ", fs.amount, " Baum: ", tree.amount)

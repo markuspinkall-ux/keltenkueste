@@ -179,7 +179,7 @@ func setup(w: Node) -> void:
 	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen   •   Rechtsklick: absetzen\nRechte Taste über Wald halten: Holz ernten, im Dorf klicken: verschenken   •   Land ziehen: Ansicht   •   F1: Hilfe"
+	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen   •   Rechtsklick: absetzen\nRechte Taste über Wald/Fischen halten: ernten, im Dorf klicken: verschenken   •   Land ziehen: Ansicht   •   F1: Hilfe"
 	root.add_child(hint_label)
 
 	_build_pause(root)
@@ -354,8 +354,11 @@ Deine Hand:  Klick auf Dorfbewohner oder Stein – aufheben
 Kamera:      W A S D / Pfeiltasten – bewegen     Mausrad – zoomen
              Q / E oder mittlere Maustaste – drehen     H – zum Dorf
 
-Holz:        Rechte Taste halten und über einen Wald streichen – Holz ernten
-             Mit Holz in der Hand ins Dorf zeigen und klicken – Holz schenken
+Gaben:       Rechte Taste halten und über Wald oder Fischschwarm streichen –
+             Holz bzw. Fische aufnehmen (höchstens 100 Holz oder 60 Fische)
+             Mit der Gabe ins Dorf zeigen und klicken – dem Volk schenken
+             Je länger du erntest, desto lichter wird der Wald bzw. kleiner der
+             Schwarm. Bäume wachsen nach, Schwärme erholen sich mit der Zeit.
 
 Glaube:      Jede Machtdemonstration lässt den Glauben steigen (höchstens 100 %).
 Gesinnung:   Furcht oder Liebe. Werfen, Steine schleudern, Zerstören und Tote
