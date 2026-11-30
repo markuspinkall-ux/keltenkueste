@@ -8,6 +8,7 @@ var world: Node
 var giver: Villager
 var state := "wartet"        # wartet, laeuft, fertig
 var deliver_radius := 10.0
+var show_markers := true     # ab Auftrag 3: keine Hilfsmarkierungen mehr (selbst suchen)
 var marker: Label3D
 var gold_targets: Array = []
 var _gold_rings: Array = []

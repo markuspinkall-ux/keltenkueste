@@ -59,7 +59,7 @@ func _draw() -> void:
 				golds += 1
 	if golds > 0 and is_instance_valid(world.quest.giver):
 		draw_arc(_to_map(world.quest.giver.global_position), 4.5, 0.0, TAU, 20, Color(1.0, 0.85, 0.25), 1.5)
-	elif world.quest and world.quest.state == "wartet" and is_instance_valid(world.quest.giver):
+	elif world.quest and world.quest.state == "wartet" and world.quest.show_markers and is_instance_valid(world.quest.giver):
 		draw_circle(_to_map(world.quest.giver.global_position), 3.5, Color(1.0, 0.85, 0.25))
 	# Kamera-Sichtbereich
 	var cam: Camera3D = world.rig.cam

@@ -58,7 +58,11 @@ var quest: Quest              # aktuell aktiver Auftrag (immer nur einer)
 var quest_index := 0
 var carcasses: Array = []     # von der Gotteshand erlegte Rehe
 ## Auftragskette: [Skript, Rolle des Auftraggebers]. Der nächste erscheint erst nach dem vorigen.
-const QUEST_CHAIN := [["res://scripts/quest_brother.gd", "bauer"], ["res://scripts/quest_hunter.gd", "jaeger"]]
+const QUEST_CHAIN := [["res://scripts/quest_brother.gd", "bauer"], ["res://scripts/quest_hunter.gd", "jaeger"],
+	["res://scripts/quest_boat.gd", "bauer"]]
+var fishing_boat: FishingBoat
+var past_givers: Array = []     # jeder Bewohner bittet nur einmal um Hilfe
+var fisher_name := ""
 const QUEST_PAUSE := 20.0      # Sekunden bis zum nächsten Auftrag
 
 
@@ -613,13 +617,14 @@ func _start_quest(idx: int) -> void:
 	var giver: Villager = null
 	var best := INF
 	for u in units:
-		if u.role == role and u.quest_role == "" and u.vmode != Villager.V.DEAD:
+		if u.role == role and u.quest_role == "" and u.vmode != Villager.V.DEAD and not past_givers.has(u.villager_name):
 			var d: float = u.global_position.distance_to(village_center())
 			if d < best:
 				best = d
 				giver = u
 	if giver == null:
 		return
+	past_givers.append(giver.villager_name)
 	quest = load(QUEST_CHAIN[idx][0]).new()
 	quest.name = "Auftrag_%d" % (idx + 1)
 	add_child(quest)
@@ -708,6 +713,9 @@ func _quest_test(mode: String) -> void:
 	if mode == "jaeger":
 		await _quest_test_hunter()
 		return
+	if mode == "boot":
+		await _quest_test_boat()
+		return
 	if mode == "greifen":
 		await _pick_test()
 		return
@@ -772,6 +780,66 @@ func _follow_test(nm: String) -> void:
 				rig.target_dist = 14.0
 				rig.dist = 14.0
 		await get_tree().process_frame
+
+
+## Testablauf Auftrag 3 (--questtest=boot): Aufträge 1 und 2 gelten als erledigt.
+func _quest_test_boat() -> void:
+	var dir := "/tmp/quest_boot"
+	DirAccess.make_dir_recursive_absolute(dir)
+	await get_tree().create_timer(0.5).timeout
+	past_givers.append(quest.giver.villager_name)
+	quest.abort()
+	quest = null
+	_start_quest(2)
+	var q: QuestBoat = quest
+	var g: Villager = q.giver
+	print("QUESTTEST Auftraggeber=", g.villager_name, " Bauplatz=", q.site)
+	rig.center_on(g.global_position + Vector3(0, 0, 4))
+	rig.target_dist = 22.0
+	rig.dist = 22.0
+	await get_tree().create_timer(1.5).timeout
+	get_viewport().warp_mouse(rig.cam.unproject_position(g.global_position + Vector3.UP * 1.4))
+	await get_tree().create_timer(0.8).timeout
+	hud.set_focus(g)
+	await Game.snap(dir + "/01_ausrufezeichen.png")
+	q.snap_prefix = dir + "/szene"
+	q.auto_advance = 0.3
+	q._snap_i = 1
+	await q.start()
+	await get_tree().create_timer(0.8).timeout
+	await Game.snap(dir + "/07_kamera_zurueck_keine_markierung.png")
+	# Bootsbauer geht zum Strand
+	for i in 60:
+		await get_tree().create_timer(0.5).timeout
+		if g._flat_dist(q.wait_spot()) < 2.0:
+			break
+	rig.center_on(q.site)
+	rig.target_dist = 20.0
+	await get_tree().create_timer(3.0).timeout
+	for n in QuestBoat.HANDS:
+		hand.cargo_type = "holz"
+		hand.cargo = 100
+		hand._update_bundle()
+		get_viewport().warp_mouse(rig.cam.unproject_position(q.site + Vector3(0, 0.5, 0)))
+		await get_tree().create_timer(1.2).timeout
+		if n == 0:
+			await Game.snap(dir + "/08_holz_in_der_hand.png")
+		if n == QuestBoat.HANDS - 1:
+			q._snap_i = 9
+		print("QUESTTEST Abgabe bei ", hand.ground, " Abstand ", Vector2(hand.ground.x - q.site.x, hand.ground.z - q.site.z).length(), " state ", q.state)
+		hand._drop_cargo()
+		await get_tree().create_timer(1.0).timeout
+		if n == 0:
+			await Game.snap(dir + "/09a_erste_hand_abgegeben.png")
+		if n == 2:
+			await Game.snap(dir + "/09b_drei_haende.png")
+		print("QUESTTEST Holz ", q.delivered)
+	while q.state != "fertig":
+		await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(3.0).timeout
+	await Game.snap(dir + "/20_boot_faehrt_fischen.png")
+	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment, " index=", quest_index)
+	get_tree().quit()
 
 
 ## Test: Ertrinkenden aus der Ferne, leicht daneben und mit Fischen in der Hand greifen.
@@ -1171,6 +1239,62 @@ func tree_under(p: Vector3, r: float) -> Node3D:
 
 ## Ladung aus der Gotteshand im Dorf ablegen -> Vorrat, Glaube und Liebe steigen.
 ## Holz kommt in den Holzvorrat, Fisch wird zu Nahrung.
+## Darf die Hand hier ihre Ladung abgeben? (im Dorf oder bei einem Auftrag, der sie annimmt)
+func cargo_drop_ok(p: Vector3) -> bool:
+	if near_village(p):
+		return true
+	if quest and is_instance_valid(quest) and quest.has_method("take_cargo") and quest.state == "laeuft":
+		return Vector2(p.x - quest.site.x, p.z - quest.site.z).length() < quest.deliver_radius
+	return false
+
+
+## Strandplatz für den Bootsbau: nächstgelegene Küste vom Dorf aus (nicht am Gebirge).
+func find_boat_site() -> Array:
+	var c: Vector3 = village_center()
+	var best := [c + Vector3(0, 0, 150), Vector3(0, 0, 1)]
+	var best_d := INF
+	for k in 72:
+		var a := TAU * k / 72.0
+		var dir := Vector3(cos(a), 0, sin(a))
+		var prev_land := Vector3.ZERO
+		for r in range(40, 360, 2):
+			var p := c + dir * float(r)
+			if Vector2(p.x, p.z).distance_to(Terrain.VALLEY) < Terrain.RIDGE_R + Terrain.RIDGE_W * 2.5:
+				break
+			var h := terrain.height_at(p.x, p.z)
+			if h > 0.4 and h < 3.0:
+				prev_land = p
+			if h < -0.4:
+				if prev_land != Vector3.ZERO and float(r) < best_d and terrain.slope_at(prev_land.x, prev_land.z) < 0.25:
+					best_d = float(r)
+					best = [prev_land, dir]
+				break
+	return best
+
+
+## Angelplatz: geradeaus aufs Meer, bis das Wasser tief genug ist.
+func find_fishing_spot(from: Vector3, dir: Vector3) -> Vector3:
+	for r in range(6, 200, 2):
+		var p := from + dir * float(r)
+		if terrain.height_at(p.x, p.z) < -6.0:
+			return p + dir * 14.0
+	return from + dir * 60.0
+
+
+func spawn_fishing_boat(fisher: Villager) -> void:
+	var s: Array = find_boat_site()
+	var dir: Vector3 = s[1]
+	var dest := find_fishing_spot(s[0], dir)
+	fishing_boat = FishingBoat.new()
+	fishing_boat.name = "Fischerboot"
+	add_child(fishing_boat)
+	fishing_boat.setup(self, Vector3(dest.x, Game.SEA_LEVEL, dest.z), atan2(dir.x, dir.z))
+	fishing_boat.board(fisher)
+	fishing_boat.fishing = true
+	fisher.quest_role = "fischer"
+	fisher_name = fisher.villager_name
+
+
 func near_village(p: Vector3) -> bool:
 	return Vector2(p.x - village_center().x, p.z - village_center().z).length() <= 60.0
 
@@ -1178,6 +1302,8 @@ func near_village(p: Vector3) -> bool:
 func deliver_cargo(p: Vector3, type: String, amount: int) -> bool:
 	if amount <= 0:
 		return false
+	if quest and is_instance_valid(quest) and quest.has_method("take_cargo") and quest.take_cargo(p, type, amount):
+		return true
 	if Vector2(p.x - village_center().x, p.z - village_center().z).length() > 60.0:
 		Game.notify("Lege die Gabe im Dorf ab – dort brauchen sie deine Leute.")
 		return false
@@ -1350,6 +1476,7 @@ func save_game() -> void:
 	d["fish"] = fl
 	# Auftragskette: erledigte Aufträge bleiben erledigt; ein laufender beginnt neu
 	d["quest"] = quest_index + (1 if quest and quest.state == "fertig" else 0)
+	d["fischer"] = fisher_name
 	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
 	if f == null:
 		Game.notify("Speichern fehlgeschlagen!")
@@ -1438,6 +1565,16 @@ func load_game() -> void:
 	if quest and is_instance_valid(quest):
 		quest.abort()
 	quest = null
+	if fishing_boat and is_instance_valid(fishing_boat):
+		fishing_boat.queue_free()
+	fishing_boat = null
+	fisher_name = ""
+	var fn: String = d.get("fischer", "")
+	if fn != "":
+		for u in units:
+			if u.villager_name == fn:
+				spawn_fishing_boat(u)
+				break
 	_start_quest(int(d.get("quest", 0)))
 	Game.resources_changed.emit()
 	Game.notify("Spielstand geladen.")

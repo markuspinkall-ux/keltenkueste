@@ -38,7 +38,8 @@ var corpse_carryable := false # Leichnam darf von der Hand getragen werden
 var _cry_t := 0.0
 var was_dead := false
 var limp := false
-var female := false             # verstauchtes Bein: humpelt langsam
+var female := false
+var in_boat: Node3D = null      # sitzt im Fischerboot (folgt dem Boot)             # verstauchtes Bein: humpelt langsam
 
 
 func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm: String) -> void:
@@ -66,6 +67,8 @@ func short_status() -> String:
 		V.SLEEPING: return "Schläft"
 		V.DEAD: return "Tot"
 		V.DROWNING: return "Ertrinkt! Kann nicht schwimmen!"
+	if in_boat:
+		return "Fischt draußen auf dem Meer"
 	if swimming:
 		return "Schwimmt"
 	if state == S.IDLE or state == S.MOVE:
@@ -84,6 +87,8 @@ func activity_text() -> String:
 
 # ------------------------------------------------------------------ Hand
 func can_be_grabbed() -> bool:
+	if in_boat:
+		return false
 	if vmode == V.DEAD:
 		return corpse_carryable
 	if vmode == V.DROWNING:
@@ -110,6 +115,15 @@ func release(v: Vector3) -> void:
 
 # ------------------------------------------------------------------ Ablauf
 func _process(delta: float) -> void:
+	if in_boat and is_instance_valid(in_boat) and vmode == V.NORMAL:
+		var st: Transform3D = in_boat.seat_transform()
+		global_position = st.origin
+		rotation.y = st.basis.get_euler().y
+		moving = false
+		working = false
+		_animate(delta)
+		_update_status_label(delta)
+		return
 	match vmode:
 		V.HELD:
 			if was_dead:

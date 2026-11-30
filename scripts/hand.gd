@@ -314,7 +314,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				lmb = true
 				picked_this_press = false
-				if held == null and cargo > 0 and (hover == null or world.near_village(ground)):
+				if held == null and cargo > 0 and (hover == null or world.cargo_drop_ok(ground)):
 					_drop_cargo()
 					picked_this_press = true
 				elif held == null and cargo > 0:
