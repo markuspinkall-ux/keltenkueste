@@ -106,9 +106,26 @@ func set_selected(v: bool) -> void:
 	ring.visible = v
 
 
+var waiting_for_wood := false
+var _wood_debt := 0.0
+
+
 func add_progress(delta: float) -> void:
 	if complete:
 		return
+	if destroyed_once:
+		# Wiederaufbau verbraucht Holz aus dem Dorfvorrat (60 % der Baukosten)
+		var total: float = def.cost.get("holz", 60) * 0.6
+		_wood_debt += total * delta / def.time
+		if _wood_debt >= 1.0:
+			var need := int(_wood_debt)
+			if Game.res.get("holz", 0) < need:
+				waiting_for_wood = true
+				label.text = "Ruine – es fehlt Holz!"
+				return
+			Game.add_res("holz", -need)
+			_wood_debt -= need
+		waiting_for_wood = false
 	progress += delta / def.time
 	if progress >= 1.0:
 		progress = 1.0
@@ -183,7 +200,9 @@ func cancel_construction() -> void:
 
 func status_text() -> String:
 	if not complete:
-		return "Im Bau – %d %%" % int(progress * 100.0)
+		if waiting_for_wood:
+			return "Ruine – Wiederaufbau stockt, es fehlt Holz.\nBring Holz ins Dorf!"
+		return "Wiederaufbau – %d %%" % int(progress * 100.0)
 	var parts := []
 	if def.has("deposit"):
 		var names := []

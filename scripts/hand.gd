@@ -4,6 +4,8 @@ extends Node3D
 ##   Klick auf Dorfbewohner/Stein   -> aufheben
 ##   Linke Taste halten, Maus ziehen, loslassen -> werfen (langsam = absetzen)
 ##   Rechtsklick                    -> vorsichtig absetzen
+##   Rechte Taste halten und über Wald streichen -> Holz ernten (bis 100)
+##   Klick mit Holz in der Hand im Dorf -> Holz dem Volk schenken (Liebe)
 ##   Linke Taste auf freiem Land halten und ziehen -> Land greifen, Ansicht verschieben
 
 const SKIN := Color(0.93, 0.6, 0.36)
@@ -24,6 +26,13 @@ var has_ground := false
 var hist: Array = []          # [Zeit, Position] der letzten Bewegungen
 var scale_f := 1.0
 var _wobble := 0.0
+const WOOD_MAX := 100
+var wood := 0
+var rmb := false
+var harvesting := false
+var harvest_t := 0.0
+var bundle: Node3D
+var _logs: Array = []
 
 
 func setup(w: Node) -> void:
@@ -70,6 +79,26 @@ func _build() -> void:
 	var th := _finger(mat, Vector3(0.62, -0.02, 0.0), [0.4, 0.32], 0.16, deg_to_rad(-62))
 	fingers.append(th)
 	visual.rotation.x = deg_to_rad(-8)
+	# Holzbündel, das unter der Hand hängt
+	bundle = Node3D.new()
+	bundle.position = Vector3(0, -0.75, -0.2)
+	add_child(bundle)
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.45, 0.3, 0.17)
+	wm.roughness = 0.9
+	for i in 6:
+		var lg := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.13
+		cm.bottom_radius = 0.15
+		cm.height = 1.3
+		lg.mesh = cm
+		lg.material_override = wm
+		lg.rotation = Vector3(0, deg_to_rad(randf_range(-20, 20)), PI * 0.5)
+		lg.position = Vector3(0, (i / 3) * 0.26, (i % 3) * 0.27 - 0.27)
+		lg.visible = false
+		bundle.add_child(lg)
+		_logs.append(lg)
 	# alle Teile werfen Schatten (Standard)
 
 
@@ -149,8 +178,24 @@ func _process(delta: float) -> void:
 	else:
 		world.hud.set_focus(held)
 
+	# Holz ernten: rechte Taste halten und über Bäume streichen
+	harvesting = false
+	if rmb and held == null and has_ground and wood < WOOD_MAX:
+		var tree: Node3D = world.tree_under(ground, 2.5 * scale_f)
+		if tree:
+			harvesting = true
+			harvest_t -= delta
+			if harvest_t <= 0.0:
+				harvest_t = 0.12
+				var got: int = tree.take(mini(3, WOOD_MAX - wood))
+				if got > 0:
+					wood += got
+					tree.shake()
+					_update_bundle()
 	# Finger
-	if held:
+	if harvesting:
+		curl_target = 0.7 + sin(_wobble * 18.0) * 0.15
+	elif held:
 		curl_target = 0.95
 	elif dragging_land:
 		curl_target = 0.75
@@ -170,6 +215,18 @@ func _process(delta: float) -> void:
 		held.global_position = held.global_position.lerp(hold_pos, clampf(20.0 * delta, 0.0, 1.0))
 	elif held:
 		held = null
+
+
+func _update_bundle() -> void:
+	var n := int(ceil(wood / float(WOOD_MAX) * _logs.size()))
+	for i in _logs.size():
+		_logs[i].visible = i < n
+
+
+func _drop_wood() -> void:
+	if world.deliver_wood(ground, wood):
+		wood = 0
+		_update_bundle()
 
 
 func _velocity() -> Vector3:
@@ -192,7 +249,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				lmb = true
 				picked_this_press = false
-				if held == null:
+				if held == null and wood > 0:
+					_drop_wood()
+					picked_this_press = true
+				elif held == null:
 					if hover and is_instance_valid(hover) and hover.can_be_grabbed():
 						_grab(hover)
 						picked_this_press = true
@@ -206,8 +266,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif held and not picked_this_press:
 					_throw_or_place()
 			get_viewport().set_input_as_handled()
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed and held:
-			_place()
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed and held:
+				_place()
+			else:
+				rmb = mb.pressed and held == null
 			get_viewport().set_input_as_handled()
 
 

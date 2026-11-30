@@ -5,7 +5,7 @@ extends Unit
 ##   18–21:30 Abend am Lagerfeuer · danach Schlaf im eigenen Haus.
 ## Die Gotteshand kann sie hochheben, absetzen und werfen.
 
-enum V { NORMAL, HELD, FLYING, STUNNED, SLEEPING }
+enum V { NORMAL, HELD, FLYING, STUNNED, SLEEPING, DEAD }
 
 const ROLE_NAMES := {
 	"holzfaeller": "Holzfäller", "goldgraeber": "Goldgräber", "jaeger": "Jäger",
@@ -25,6 +25,9 @@ var think_t := 0.0
 var idle_t2 := 0.0
 var _tumble := Vector3.ZERO
 var farm_spot = null
+var mood_t := 0.0          # Flucht / Winken vor der Gotteshand
+var mood := ""
+var base_speed := 4.5
 
 
 func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm: String) -> void:
@@ -35,15 +38,19 @@ func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm:
 	display_name = "%s (%s)" % [nm, ROLE_NAMES.get(r, r)]
 	can_swim = true
 	personal_offset = randf_range(-0.4, 0.4)
+	base_speed = speed
 	think_t = randf() * 1.0
 
 
 func short_status() -> String:
+	if mood_t > 0.0 and vmode == V.NORMAL:
+		return mood
 	match vmode:
 		V.HELD: return "Zappelt in deiner Hand!"
 		V.FLYING: return "Fliegt!"
 		V.STUNNED: return "Benommen"
 		V.SLEEPING: return "Schläft"
+		V.DEAD: return "Tot"
 	if swimming:
 		return "Schwimmt"
 	if state == S.IDLE or state == S.MOVE:
@@ -60,6 +67,8 @@ func activity_text() -> String:
 
 # ------------------------------------------------------------------ Hand
 func can_be_grabbed() -> bool:
+	if vmode == V.DEAD:
+		return false
 	return vmode in [V.NORMAL, V.STUNNED] and visible
 
 
@@ -101,11 +110,51 @@ func _process(delta: float) -> void:
 			if world.schedule_phase(personal_offset) != "schlaf":
 				wake_up()
 			return
+		V.DEAD:
+			return
+	# langsam heilen
+	hp = mini(max_hp, hp + (1 if randf() < delta * 0.5 else 0))
+	# Furcht treibt zur Arbeit an
+	speed = base_speed * (1.0 + Game.fear() * 0.25)
+	_react_to_hand(delta)
+	if mood_t > 0.0:
+		mood_t -= delta
+		if mood == "Winkt dir zu":
+			moving = false
+			_face(world.hand.global_position, delta)
+			pivot.position.y = absf(sin(Time.get_ticks_msec() * 0.012)) * 0.25
+			_update_status_label(delta)
+			return
 	think_t -= delta
 	if think_t <= 0.0:
 		think_t = 1.0
 		_think()
 	super._process(delta)
+
+
+## Reaktion auf die Gotteshand: Bei Furcht fliehen, bei Liebe winken.
+func _react_to_hand(_delta: float) -> void:
+	if mood_t > 0.0 or not visible or swimming:
+		return
+	var h: Node3D = world.hand
+	if h == null or not h.visible or h.held == self:
+		return
+	var g: Vector3 = h.ground
+	var d := Vector2(g.x - global_position.x, g.z - global_position.z).length()
+	if d > 7.0 + h.scale_f * 2.0:
+		return
+	if Game.fear() > 0.3 and randf() < 0.6:
+		var away := global_position - g
+		away.y = 0.0
+		away = away.normalized() if away.length() > 0.1 else Vector3(1, 0, 0)
+		cmd_move(global_position + away * 12.0)
+		mood = "Flieht vor dir!"
+		mood_t = 3.0
+		day_phase = ""
+	elif Game.love() > 0.3 and state in [S.IDLE, S.MOVE] and randf() < 0.5:
+		mood = "Winkt dir zu"
+		mood_t = 2.5
+		state = S.IDLE
 
 
 func _update_status_label(delta: float) -> void:
@@ -154,6 +203,13 @@ func _fly(delta: float) -> void:
 	if global_position.y <= h:
 		var impact := vel.length()
 		global_position.y = h
+		if impact > 18.0:
+			var dmg := int((impact - 18.0) * 4.0)
+			hp -= dmg
+			if hp <= 0:
+				_die()
+				return
+			world.float_text(global_position + Vector3.UP * 3.0, "-%d Leben" % dmg, Color(1, 0.4, 0.35))
 		if impact > 9.0:
 			vmode = V.STUNNED
 			stun_t = clampf(impact * 0.12, 1.5, 5.0)
@@ -164,6 +220,14 @@ func _fly(delta: float) -> void:
 			pivot.rotation = Vector3.ZERO
 			vmode = V.NORMAL
 			day_phase = ""
+
+
+func _die() -> void:
+	vmode = V.DEAD
+	hp = 0
+	set_selected(false)
+	pivot.rotation = Vector3(0, 0, PI * 0.5)
+	world.on_villager_died(self)
 
 
 func go_to_sleep() -> void:

@@ -29,6 +29,9 @@ var moon: DirectionalLight3D
 var env_res: Environment
 var sky_mat: ProceduralSkyMaterial
 var fire_light: OmniLight3D
+var fire_particles: CPUParticles3D
+var fire_lit := true
+var _last_hour := 7.0
 var rng := RandomNumberGenerator.new()
 
 var units: Array = []          # Dorfbewohner
@@ -72,7 +75,7 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	rig.terrain = terrain
-	rig.bounds = 215.0
+	rig.bounds = 290.0
 	rig.edge_scroll = false
 	add_child(rig)
 	rig.center_on(terrain.start_pos + Vector3(0, 0, 8))
@@ -208,6 +211,7 @@ func _spawn_campfire(p: Vector3) -> void:
 	fire.mesh = qm
 	fire.position.y = 0.5
 	root.add_child(fire)
+	fire_particles = fire
 	fire_light = OmniLight3D.new()
 	fire_light.light_color = Color(1.0, 0.6, 0.25)
 	fire_light.omni_range = 14.0
@@ -259,7 +263,7 @@ func gathering_spot() -> Vector3:
 
 func patrol_point() -> Vector3:
 	var a := rng.randf() * TAU
-	var r := rng.randf_range(30.0, 55.0)
+	var r := rng.randf_range(30.0, 80.0)
 	var p := village_center() + Vector3(cos(a) * r, 0, sin(a) * r)
 	p.y = terrain.height_at(p.x, p.z)
 	return p
@@ -309,14 +313,14 @@ func _spawn_animals() -> void:
 	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
 	var herds := 0
 	var tries := 0
-	while herds < 7 and tries < 4000:
+	while herds < 9 and tries < 5000:
 		tries += 1
-		var x := rng.randf_range(-220.0, 220.0)
-		var z := rng.randf_range(-220.0, 220.0)
+		var x := rng.randf_range(-295.0, 295.0)
+		var z := rng.randf_range(-295.0, 295.0)
 		if not _land_ok(x, z, 3.0, 18.0, 0.25):
 			continue
 		var d := Vector2(x, z).distance_to(start2)
-		if herds < 2:
+		if herds < 4:
 			if d < 58.0 or terrain.island_of(x, z) != 0:
 				continue
 		elif d < 70.0:
@@ -361,6 +365,15 @@ func _update_daylight() -> void:
 	var hz := Color(0.06, 0.07, 0.14).lerp(Color(0.74, 0.79, 0.84), day_f)
 	if elev > -0.1 and elev < 0.25:
 		hz = hz.lerp(Color(0.95, 0.6, 0.4), 0.5 * clampf(1.0 - absf(elev - 0.07) / 0.18, 0.0, 1.0))
+	# Die Welt spiegelt die Gesinnung: Furcht = düster-rötlich, Liebe = warm und golden
+	var fear := Game.fear()
+	var love := Game.love()
+	sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.25, 0.08, 0.1) * maxf(day_f, 0.2), fear * 0.55)
+	hz = hz.lerp(Color(0.55, 0.3, 0.28) * maxf(day_f, 0.2), fear * 0.45)
+	hz = hz.lerp(Color(0.95, 0.85, 0.6) * maxf(day_f, 0.2), love * 0.35)
+	sun.light_color = sun.light_color.lerp(Color(1.0, 0.55, 0.45), fear * 0.4).lerp(Color(1.0, 0.9, 0.65), love * 0.3)
+	env_res.adjustment_saturation = 0.92 - fear * 0.3 + love * 0.15
+	env_res.adjustment_brightness = 1.0 - fear * 0.08
 	sky_mat.sky_horizon_color = hz
 	sky_mat.ground_horizon_color = hz
 	if fire_light:
@@ -369,19 +382,22 @@ func _update_daylight() -> void:
 
 func _process(delta: float) -> void:
 	var dh := delta * 24.0 / DAY_SECONDS
+	var prev := Game.hour
 	Game.hour += dh
 	if Game.hour >= 24.0:
 		Game.hour -= 24.0
 		Game.day += 1
 		Game.notify("Ein neuer Tag bricht an – Tag %d" % Game.day)
+	_daily_events(prev, Game.hour)
 	# Glaube sinkt langsam; abends am Lagerfeuer beten die Dorfbewohner
-	var faith_change := -FAITH_DECAY_PER_HOUR * dh
-	if schedule_phase() == "abend":
+	# Auf Furcht gebauter Glaube verblasst schneller, auf Liebe gebauter hält länger
+	var faith_change := -FAITH_DECAY_PER_HOUR * (1.0 + Game.fear() - Game.love() * 0.6) * dh
+	if schedule_phase() == "abend" and fire_lit:
 		var praying := 0
 		for u in units:
 			if u.visible and u.global_position.distance_to(campfire_pos) < 12.0:
 				praying += 1
-		faith_change += 0.05 * praying * dh
+		faith_change += 0.05 * praying * (1.0 + Game.love()) * dh
 	Game.add_faith(faith_change)
 	_update_daylight()
 	# Wild nachwachsen lassen
@@ -392,10 +408,10 @@ func _process(delta: float) -> void:
 		for a in animals:
 			if a.type == "reh":
 				deer += 1
-		if deer < 12:
+		if deer < 16:
 			for _i in 20:
-				var x := rng.randf_range(-220.0, 220.0)
-				var z := rng.randf_range(-220.0, 220.0)
+				var x := rng.randf_range(-295.0, 295.0)
+				var z := rng.randf_range(-295.0, 295.0)
 				if _land_ok(x, z, 3.0, 18.0, 0.25) and Vector2(x, z).distance_to(Vector2(terrain.start_pos.x, terrain.start_pos.z)) > 60.0:
 					_spawn_deer(Vector3(x, 0, z))
 					break
@@ -433,19 +449,29 @@ func pick_grabbable(mp: Vector2) -> Node3D:
 func on_grab(e: Node3D) -> void:
 	if e.kind == "unit":
 		Game.add_faith(0.5)
+		Game.add_alignment(-0.5)
 		world_text_faith(e.global_position, 0.5)
 
 
 func on_throw(e: Node3D, _v: Vector3) -> void:
 	var gain := 2.0 if e.kind == "unit" else 1.0
 	Game.add_faith(gain)
-	world_text_faith(e.global_position, gain)
+	Game.add_alignment(-6.0 if e.kind == "unit" else -1.0)
+	world_text_faith(e.global_position, gain, -6.0 if e.kind == "unit" else -1.0)
 	if e.kind == "unit":
 		Game.notify("%s fliegt durch die Luft! Das Volk erzittert vor deiner Macht." % e.villager_name)
 
 
-func world_text_faith(p: Vector3, amount: float) -> void:
-	float_text(p + Vector3.UP * 3.5, "+%s %% Glaube" % str(snappedf(amount, 0.1)), Color(1.0, 0.9, 0.5))
+func world_text_faith(p: Vector3, amount: float, align := 0.0) -> void:
+	var t := "+%s %% Glaube" % str(snappedf(amount, 0.1))
+	var col := Color(1.0, 0.9, 0.5)
+	if align < 0.0:
+		t += "  · Furcht"
+		col = Color(1.0, 0.55, 0.45)
+	elif align > 0.0:
+		t += "  · Liebe"
+		col = Color(0.6, 1.0, 0.65)
+	float_text(p + Vector3.UP * 3.5, t, col)
 
 
 func stone_hit_building(s: Node3D, b: Node3D, speed: float) -> void:
@@ -456,10 +482,12 @@ func stone_hit_building(s: Node3D, b: Node3D, speed: float) -> void:
 	if s.thrown_by_god and not s.scored:
 		s.scored = true
 		Game.add_faith(2.0)
-		world_text_faith(b.global_position + Vector3.UP * 4.0, 2.0)
+		Game.add_alignment(-3.0)
+		world_text_faith(b.global_position + Vector3.UP * 4.0, 2.0, -3.0)
 	if destroyed:
 		Game.add_faith(5.0)
-		world_text_faith(b.global_position + Vector3.UP * 7.0, 5.0)
+		Game.add_alignment(-10.0)
+		world_text_faith(b.global_position + Vector3.UP * 7.0, 5.0, -10.0)
 		Game.notify("%s wurde zerstört! Dein Volk fürchtet und verehrt dich." % b.display_name)
 
 
@@ -522,10 +550,10 @@ func _spawn_stones() -> void:
 	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
 	var placed := 0
 	var tries := 0
-	while placed < 46 and tries < 6000:
+	while placed < 60 and tries < 8000:
 		tries += 1
-		var x := rng.randf_range(-225.0, 225.0)
-		var z := rng.randf_range(-225.0, 225.0)
+		var x := rng.randf_range(-298.0, 298.0)
+		var z := rng.randf_range(-298.0, 298.0)
 		if placed < 16:
 			# einige Steine rund ums Dorf, damit der Gott gleich etwas zum Werfen hat
 			var a := rng.randf() * TAU
@@ -542,6 +570,108 @@ func _spawn_stones() -> void:
 		s.rotation.y = rng.randf() * TAU
 		stones.append(s)
 		placed += 1
+
+
+func tree_under(p: Vector3, r: float) -> Node3D:
+	var best: Node3D = null
+	var bd := INF
+	for t in resources:
+		if t.res_type != "holz" or t.depleted:
+			continue
+		var d := Vector2(t.global_position.x - p.x, t.global_position.z - p.z).length()
+		if d < t.radius + r and d < bd:
+			bd = d
+			best = t
+	return best
+
+
+## Holz aus der Gotteshand im Dorf ablegen -> Vorrat, Glaube und Liebe steigen.
+func deliver_wood(p: Vector3, amount: int) -> bool:
+	if amount <= 0:
+		return false
+	if Vector2(p.x - village_center().x, p.z - village_center().z).length() > 60.0:
+		Game.notify("Lege das Holz im Dorf ab – dort brauchen es deine Leute.")
+		return false
+	Game.add_res("holz", amount)
+	var love := amount * 0.08
+	Game.add_alignment(love)
+	Game.add_faith(amount * 0.02)
+	float_text(p + Vector3.UP * 3.0, "+%d Holz" % amount, Game.RES_COLORS["holz"])
+	world_text_faith(p + Vector3.UP * 1.5, amount * 0.02, love)
+	for u in units:
+		if u.vmode == Villager.V.NORMAL and u.visible and u.global_position.distance_to(p) < 25.0 and randf() < 0.5:
+			float_text(u.global_position + Vector3.UP * 3.0, ["Danke!", "Gesegnet seist du!", "Ein Wunder!"][randi() % 3], Color(0.7, 1.0, 0.7))
+	Game.notify("Das Volk dankt dir für %d Holz." % amount)
+	return true
+
+
+func on_villager_died(v: Node3D) -> void:
+	units.erase(v)
+	Game.add_alignment(-15.0)
+	Game.notify("%s ist gestorben. Das Volk trauert – und fürchtet dich." % v.villager_name)
+	float_text(v.global_position + Vector3.UP * 3.0, "† %s" % v.villager_name, Color(0.8, 0.8, 0.85))
+	hud.refresh_top()
+	var pos: Vector3 = v.global_position
+	get_tree().create_timer(8.0).timeout.connect(func():
+		if is_instance_valid(v):
+			v.queue_free()
+		# Grabstein
+		var g := _make_rock(Vector3(0.35, 0.7, 0.15), rng.randf() * TAU, true)
+		g.position = Vector3(pos.x, terrain.height_at(pos.x, pos.z) - 0.3, pos.z)
+		add_child(g)
+		decorations.append(g))
+
+
+## Tagesereignisse: Essen, Feuerholz, Geburten.
+func _daily_events(prev: float, now: float) -> void:
+	var crossed := func(h: float) -> bool:
+		return (prev < h and now >= h) or (prev > now and (prev < h or now >= h))
+	if crossed.call(12.0) or crossed.call(19.0):
+		var need := population() * 2
+		if Game.res.nahrung >= need:
+			Game.add_res("nahrung", -need)
+		else:
+			Game.res["nahrung"] = 0
+			Game.resources_changed.emit()
+			Game.add_faith(-3.0)
+			Game.add_alignment(-2.0)
+			Game.notify("Das Volk hungert! Glaube und Zuneigung schwinden.")
+	if crossed.call(18.0):
+		if Game.res.holz >= 8:
+			Game.add_res("holz", -8)
+			_set_fire(true)
+		else:
+			_set_fire(false)
+			Game.notify("Kein Feuerholz – das Lagerfeuer bleibt heute kalt.")
+	if crossed.call(6.0):
+		_set_fire(true)
+		_try_birth()
+
+
+func _set_fire(on: bool) -> void:
+	fire_lit = on
+	if fire_particles:
+		fire_particles.emitting = on
+	if fire_light:
+		fire_light.visible = on
+
+
+func _try_birth() -> void:
+	var beds := 0
+	for b in buildings:
+		if b.complete:
+			beds += 3 if b.type == "fachwerkhaus" else (5 if b.type == "fachwerkhof" else 0)
+	if Game.love() > 0.2 and Game.res.nahrung >= 60 and population() < beds:
+		Game.add_res("nahrung", -40)
+		var homes := buildings.filter(func(b): return b.complete and b.type in ["fachwerkhaus", "fachwerkhof"])
+		var home: Node3D = homes[rng.randi() % homes.size()]
+		var p: Vector3 = home.global_position + Vector3(rng.randf_range(-4, 4), 0, rng.randf_range(-4, 4))
+		p.y = terrain.height_at(p.x, p.z)
+		var role: String = ["holzfaeller", "bauer", "jaeger", "goldgraeber"][rng.randi() % 4]
+		var nm: String = NAMES[rng.randi() % NAMES.size()]
+		spawn_villager(role, p, home, nm)
+		hud.refresh_top()
+		Game.notify("Ein Kind wurde geboren: %s! Dein Volk wächst, weil es dich liebt." % nm)
 
 
 # ====================================================================== Eingabe
@@ -580,7 +710,7 @@ func set_paused(p: bool) -> void:
 
 # ====================================================================== Spielstand
 func save_game() -> void:
-	var d := {"version": 2, "res": Game.res.duplicate(), "faith": Game.faith, "hour": Game.hour, "day": Game.day,
+	var d := {"version": 2, "res": Game.res.duplicate(), "faith": Game.faith, "alignment": Game.alignment, "hour": Game.hour, "day": Game.day,
 		"camera": {"focus": _v3(rig.focus), "yaw": rig.yaw, "dist": rig.target_dist}}
 	var bl := []
 	for b in buildings:
@@ -636,6 +766,7 @@ func load_game() -> void:
 	for k in d.res:
 		Game.res[k] = int(d.res[k])
 	Game.faith = float(d.faith)
+	Game.alignment = float(d.get("alignment", 0.0))
 	Game.hour = float(d.hour)
 	Game.day = int(d.day)
 	Game.faith_changed.emit()
@@ -725,7 +856,7 @@ func _setup_environment() -> void:
 	sun.light_energy = 1.25
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 220.0
+	sun.directional_shadow_max_distance = 295.0
 	sun.shadow_bias = 0.04
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 0.6
@@ -810,10 +941,10 @@ func _spawn_nature() -> void:
 
 	# --- Bäume (Holz)
 	var tries := 0
-	while tree_pts.size() < 330 and tries < 20000:
+	while tree_pts.size() < 460 and tries < 28000:
 		tries += 1
-		var x := rng.randf_range(-228.0, 228.0)
-		var z := rng.randf_range(-228.0, 228.0)
+		var x := rng.randf_range(-298.0, 298.0)
+		var z := rng.randf_range(-298.0, 298.0)
 		var p2 := Vector2(x, z)
 		if not _land_ok(x, z, 2.6, 23.0, 0.3):
 			continue
@@ -846,10 +977,10 @@ func _spawn_nature() -> void:
 	# --- Felsbrocken
 	var rock_pts: Array = []
 	tries = 0
-	while rock_pts.size() < 55 and tries < 4000:
+	while rock_pts.size() < 80 and tries < 6000:
 		tries += 1
-		var x := rng.randf_range(-228.0, 228.0)
-		var z := rng.randf_range(-228.0, 228.0)
+		var x := rng.randf_range(-298.0, 298.0)
+		var z := rng.randf_range(-298.0, 298.0)
 		var p2 := Vector2(x, z)
 		var h := terrain.height_at(x, z)
 		if not terrain.in_bounds(x, z, 22.0) or h < 0.6:
@@ -889,10 +1020,10 @@ func _spawn_nature() -> void:
 	# --- Bachläufe mit Fröschen
 	var stream_pts: Array = []
 	tries = 0
-	while stream_pts.size() < 4 and tries < 3000:
+	while stream_pts.size() < 6 and tries < 4000:
 		tries += 1
-		var x := rng.randf_range(-220.0, 220.0)
-		var z := rng.randf_range(-220.0, 220.0)
+		var x := rng.randf_range(-295.0, 295.0)
+		var z := rng.randf_range(-295.0, 295.0)
 		var p2 := Vector2(x, z)
 		if not _land_ok(x, z, 2.4, 9.0, 0.12) or p2.distance_to(start2) < 60.0:
 			continue
@@ -900,7 +1031,7 @@ func _spawn_nature() -> void:
 			continue
 		stream_pts.append(p2)
 		var path := "res://assets/models/nature/bach%d.glb" % (1 + stream_pts.size() % 2)
-		var bach := Game.make_model(path, "xz", 11.0, rng.randf() * 360.0, 220.0)
+		var bach := Game.make_model(path, "xz", 11.0, rng.randf() * 360.0, 295.0)
 		var holder := Node3D.new()
 		holder.position = Vector3(x, terrain.height_at(x, z) - 0.9, z)
 		holder.set_meta("radius", 4.0)
@@ -986,10 +1117,10 @@ func _spawn_grass(tree_pts: Array) -> void:
 	mm.mesh = mesh
 	var xforms: Array = []
 	var tries := 0
-	while xforms.size() < 20000 and tries < 120000:
+	while xforms.size() < 26000 and tries < 120000:
 		tries += 1
-		var x := rng.randf_range(-225.0, 225.0)
-		var z := rng.randf_range(-225.0, 225.0)
+		var x := rng.randf_range(-298.0, 298.0)
+		var z := rng.randf_range(-298.0, 298.0)
 		var h := terrain.height_at(x, z)
 		if h < 2.3 or h > 20.0 or terrain.slope_at(x, z) > 0.22 or not terrain.in_bounds(x, z, 22.0):
 			continue
@@ -1246,4 +1377,20 @@ func _hand_test() -> void:
 	s.mass = 2.2
 	s.release(Vector3(26, 2, 0))
 	await get_tree().create_timer(3.0).timeout
-	print("TEST Gebaeude ", target.display_name, " hp=", target.hp, " intakt=", target.complete, " glaube=", Game.faith, " v.mode=", v.vmode)
+	print("TEST Gebaeude ", target.display_name, " hp=", target.hp, " intakt=", target.complete, " glaube=", Game.faith, " gesinnung=", Game.alignment, " v.mode=", v.vmode)
+	# Holz ernten (direkt) und im Dorf abgeben
+	var tree := tree_under(resource_list[5].global_position, 3.0)
+	var got := 0
+	for _i in 20:
+		got += tree.take(3)
+	hand.wood = got
+	hand._update_bundle()
+	var ok := deliver_wood(village_center() + Vector3(5, 0, 5), hand.wood)
+	print("TEST Holz geerntet=", got, " abgegeben=", ok, " holz=", Game.res.holz, " gesinnung=", Game.alignment)
+	# harter Wurf -> Verletzung/Tod
+	var v2: Villager = units[3]
+	v2.pick_up()
+	v2.global_position += Vector3(0, 25, 0)
+	v2.release(Vector3(0, -30, 0))
+	await get_tree().create_timer(1.5).timeout
+	print("TEST harter Wurf: modus=", v2.vmode, " hp=", v2.hp, " gesinnung=", Game.alignment, " einwohner=", population())

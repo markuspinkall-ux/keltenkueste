@@ -11,6 +11,8 @@ var res_labels := {}
 var faith_bar: ProgressBar
 var faith_label: Label
 var time_label: Label
+var align_bar: Control
+var align_label: Label
 var pop_label: Label
 var info_panel: PanelContainer
 var info_title: Label
@@ -42,7 +44,7 @@ func setup(w: Node) -> void:
 	top.add_theme_stylebox_override("panel", _box(PANEL_BG, 0, 0, 2, 0))
 	root.add_child(top)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 22)
+	hb.add_theme_constant_override("separation", 12)
 	top.add_child(hb)
 	var title := Label.new()
 	title.text = "  Celtic Gods"
@@ -57,7 +59,7 @@ func setup(w: Node) -> void:
 	faith_bar.min_value = 0
 	faith_bar.max_value = Game.FAITH_MAX
 	faith_bar.show_percentage = false
-	faith_bar.custom_minimum_size = Vector2(170, 16)
+	faith_bar.custom_minimum_size = Vector2(120, 16)
 	faith_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0.08, 0.06, 0.04)
@@ -74,6 +76,20 @@ func setup(w: Node) -> void:
 	faith_label.add_theme_font_size_override("font_size", 14)
 	faith_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
 	hb.add_child(faith_label)
+	var fear_l := Label.new()
+	fear_l.text = "Furcht"
+	fear_l.add_theme_font_size_override("font_size", 13)
+	fear_l.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+	hb.add_child(fear_l)
+	align_bar = AlignBar.new()
+	align_bar.custom_minimum_size = Vector2(120, 16)
+	align_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(align_bar)
+	var love_l := Label.new()
+	love_l.text = "Liebe"
+	love_l.add_theme_font_size_override("font_size", 13)
+	love_l.add_theme_color_override("font_color", Color(0.6, 1.0, 0.65))
+	hb.add_child(love_l)
 	time_label = Label.new()
 	time_label.add_theme_font_size_override("font_size", 14)
 	hb.add_child(time_label)
@@ -96,11 +112,11 @@ func setup(w: Node) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(spacer)
 	var help_btn := Button.new()
-	help_btn.text = "Hilfe (F1)"
+	help_btn.text = "F1"
 	help_btn.pressed.connect(toggle_help)
 	hb.add_child(help_btn)
 	var menu_btn := Button.new()
-	menu_btn.text = "Menü (Esc)"
+	menu_btn.text = "Menü"
 	menu_btn.pressed.connect(toggle_pause)
 	hb.add_child(menu_btn)
 
@@ -163,7 +179,7 @@ func setup(w: Node) -> void:
 	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen\nRechtsklick: absetzen   •   Land greifen und ziehen: Ansicht bewegen   •   F1: Hilfe"
+	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen   •   Rechtsklick: absetzen\nRechte Taste über Wald halten: Holz ernten, im Dorf klicken: verschenken   •   Land ziehen: Ansicht   •   F1: Hilfe"
 	root.add_child(hint_label)
 
 	_build_pause(root)
@@ -223,7 +239,9 @@ func refresh_top() -> void:
 		return
 	faith_bar.value = Game.faith
 	faith_label.text = "%d %%" % int(round(Game.faith))
-	pop_label.text = "Dorfbewohner: %d" % world.population()
+	align_bar.queue_redraw()
+	align_bar.tooltip_text = Game.alignment_text()
+	pop_label.text = "Volk: %d" % world.population()
 	for r in res_labels:
 		res_labels[r].text = "%s: %d" % [Game.RES_NAMES[r], Game.res[r]]
 
@@ -336,14 +354,21 @@ Deine Hand:  Klick auf Dorfbewohner oder Stein – aufheben
 Kamera:      W A S D / Pfeiltasten – bewegen     Mausrad – zoomen
              Q / E oder mittlere Maustaste – drehen     H – zum Dorf
 
-Glaube:      Zeige deine Macht! Dorfbewohner hochheben und werfen,
-             Steine schleudern und Gebäude zerstören lässt den Glauben steigen.
-             Abends beten die Dorfbewohner am Lagerfeuer.
-             Zeigst du dich nicht, sinkt der Glaube langsam. Höchstens 100 %.
+Holz:        Rechte Taste halten und über einen Wald streichen – Holz ernten
+             Mit Holz in der Hand ins Dorf zeigen und klicken – Holz schenken
+
+Glaube:      Jede Machtdemonstration lässt den Glauben steigen (höchstens 100 %).
+Gesinnung:   Furcht oder Liebe. Werfen, Steine schleudern, Zerstören und Tote
+             machen dem Volk Angst. Geschenke wie Holz machen es glücklich.
+             Furcht: Das Volk flieht vor deiner Hand, arbeitet schneller,
+             der Glaube verblasst aber schneller. Liebe: Das Volk winkt dir,
+             betet inniger, und es werden Kinder geboren.
+             Harte Würfe verletzen oder töten Dorfbewohner.
 
 Das Volk:    Arbeitet tagsüber (Holz, Gold, Jagd, Felder, Wache), isst mittags
              am Lagerfeuer, sitzt abends dort zusammen und schläft nachts.
-             Zerstörte Gebäude bauen die Handwerker wieder auf.
+             Es isst mittags und abends (Nahrung) und braucht Feuerholz.
+             Zerstörte Gebäude bauen die Handwerker auf – das kostet Holz.
              Ins Meer Geworfene schwimmen zurück.
 
 F5 – Speichern   F9 – Laden   F11 – Vollbild   F1 – Hilfe schließen"""
@@ -369,3 +394,22 @@ func _to_menu() -> void:
 	Game.stop_coast_sounds()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+
+
+## Gesinnungsregler: Verlauf Furcht (rot) – neutral (grau) – Liebe (grün) mit Markierung.
+class AlignBar extends Control:
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		var steps := 30
+		for i in steps:
+			var t := float(i) / (steps - 1)
+			var c := Color(0.85, 0.25, 0.2).lerp(Color(0.45, 0.42, 0.38), clampf(t * 2.0, 0.0, 1.0))
+			if t > 0.5:
+				c = Color(0.45, 0.42, 0.38).lerp(Color(0.3, 0.8, 0.35), (t - 0.5) * 2.0)
+			draw_rect(Rect2(w * i / steps, 0, w / steps + 1.0, h), c)
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.66, 0.5, 0.25), false, 1.0)
+		var x := (Game.alignment + 100.0) / 200.0 * w
+		draw_rect(Rect2(x - 2.0, -3.0, 4.0, h + 6.0), Color(1, 0.95, 0.8))
+		draw_rect(Rect2(x - 3.0, -3.0, 6.0, h + 6.0), Color(0, 0, 0, 0.6), false, 1.0)

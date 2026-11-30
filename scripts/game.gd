@@ -10,6 +10,8 @@ signal faith_changed
 const FAITH_START := 70.0
 const FAITH_MAX := 100.0
 var faith := FAITH_START
+# Gesinnung des Volkes: -100 = reine Furcht, 0 = neutral, +100 = reine Liebe
+var alignment := 0.0
 var hour := 7.0      # Tageszeit 0–24
 var day := 1
 
@@ -190,6 +192,7 @@ func reset() -> void:
 	res = START_RES.duplicate()
 	pop_cap = 0
 	faith = FAITH_START
+	alignment = 0.0
 	hour = 7.0
 	day = 1
 	resources_changed.emit()
@@ -199,6 +202,32 @@ func reset() -> void:
 func add_faith(amount: float) -> void:
 	faith = clampf(faith + amount, 0.0, FAITH_MAX)
 	faith_changed.emit()
+
+
+## Verschiebt die Gesinnung: negativ = Richtung Furcht, positiv = Richtung Liebe.
+func add_alignment(amount: float) -> void:
+	alignment = clampf(alignment + amount, -100.0, 100.0)
+	faith_changed.emit()
+
+
+func alignment_text() -> String:
+	if alignment <= -60.0:
+		return "Das Volk zittert vor dir"
+	if alignment <= -20.0:
+		return "Das Volk fürchtet dich"
+	if alignment < 20.0:
+		return "Das Volk ist unentschlossen"
+	if alignment < 60.0:
+		return "Das Volk liebt dich"
+	return "Das Volk verehrt dich innig"
+
+
+func fear() -> float:
+	return clampf(-alignment / 100.0, 0.0, 1.0)
+
+
+func love() -> float:
+	return clampf(alignment / 100.0, 0.0, 1.0)
 
 
 # ------------------------------------------------------------------ Ressourcen

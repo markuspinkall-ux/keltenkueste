@@ -3,8 +3,8 @@ extends Node3D
 ## Prozedurale keltische Inselwelt: eine große Startinsel mit dem Dorf und
 ## mehrere kleinere Inseln, getrennt durch Meer.
 
-const SIZE := 480.0
-const N := 320
+const SIZE := 640.0
+const N := 400
 const CELL := SIZE / N
 const HALF := SIZE * 0.5
 const SEA := 0.0
@@ -31,11 +31,11 @@ var _mine_h: Array = []
 
 # Inseln: [Mitte x, Mitte z, Radius, Hügelhöhe]. Index 0 = Startinsel mit dem Dorf.
 const ISLANDS := [
-	[0.0, 8.0, 100.0, 15.0],
-	[-162.0, -152.0, 60.0, 20.0],
-	[166.0, -142.0, 58.0, 13.0],
-	[-150.0, 158.0, 66.0, 18.0],
-	[168.0, 166.0, 50.0, 11.0],
+	[0.0, 8.0, 155.0, 17.0],
+	[-232.0, -222.0, 62.0, 20.0],
+	[236.0, -212.0, 58.0, 13.0],
+	[-222.0, 232.0, 68.0, 18.0],
+	[240.0, 236.0, 52.0, 11.0],
 ]
 
 
@@ -58,8 +58,8 @@ func generate(seed_val: int) -> void:
 
 	start_pos = Vector3(0.0, start_h, 12.0)
 	# Goldmine auf der Startinsel + eine auf Insel 2; Steinkreis auf Insel 4
-	mine_spots = [Vector2(-52.0, -42.0), Vector2(166.0, -150.0)]
-	circle_spot = Vector2(-150.0, 158.0)
+	mine_spots = [Vector2(-78.0, -62.0), Vector2(236.0, -220.0)]
+	circle_spot = Vector2(-222.0, 232.0)
 	_mine_h = []
 	for m in mine_spots:
 		# Plateau etwas über dem höchsten Punkt der Umgebung
@@ -86,7 +86,7 @@ func generate(seed_val: int) -> void:
 func island_of(x: float, z: float) -> int:
 	for i in ISLANDS.size():
 		var isl: Array = ISLANDS[i]
-		if Vector2(x, z).distance_to(Vector2(isl[0], isl[1])) < isl[2] * 1.15:
+		if Vector2(x, z).distance_to(Vector2(float(isl[0]), float(isl[1]))) < float(isl[2]) * 1.15:
 			return i
 	return -1
 
