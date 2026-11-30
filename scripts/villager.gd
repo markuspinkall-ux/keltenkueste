@@ -13,7 +13,7 @@ const ROLE_NAMES_F := {
 }
 const ROLE_NAMES := {
 	"holzfaeller": "Holzfäller", "goldgraeber": "Goldgräber", "jaeger": "Jäger",
-	"krieger": "Wächter", "bauer": "Bauer",
+	"krieger": "Wächter", "bauer": "Bauer", "kind": "Kind",
 }
 const GRAVITY := 22.0
 
@@ -445,5 +445,13 @@ func _start_job() -> void:
 				return
 		"krieger":
 			cmd_move(world.patrol_point())
+			return
+		"kind":
+			# Kinder toben zwischen Lagerfeuer, Brunnen und Statue herum
+			var c: Vector3 = world.village_center()
+			var a := randf() * TAU
+			var p := c + Vector3(cos(a), 0, sin(a)) * randf_range(4.0, 14.0)
+			p.y = world.terrain.height_at(p.x, p.z)
+			cmd_move(p)
 			return
 	cmd_move(world.gathering_spot())

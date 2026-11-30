@@ -18,7 +18,7 @@ const VILLAGE := [
 	["schmiede", 0, -29], ["holzlager", -33, -26], ["saegewerk", -36, 26], ["bauernhof", 36, 27],
 ]
 const ROLES := ["holzfaeller", "holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "jaeger", "jaeger",
-	"bauer", "bauer", "bauer", "krieger", "krieger"]
+	"bauer", "bauer", "bauer", "krieger", "krieger", "kind"]
 
 var terrain: Terrain
 var rig: CameraRig
@@ -298,7 +298,8 @@ func _spawn_villagers() -> void:
 		var dir := Vector3(sin(home.rotation.y), 0, cos(home.rotation.y))
 		var p: Vector3 = home.global_position + dir * (home.radius + 2.0) + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
 		p.y = terrain.height_at(p.x, p.z)
-		spawn_villager(ROLES[i], p, home, NAMES[i % NAMES.size()])
+		var nm: String = "Fionn" if ROLES[i] == "kind" else NAMES[i % NAMES.size()]
+		spawn_villager(ROLES[i], p, home, nm)
 
 
 ## Eigene Figuren: jeder Bewohner mit eigenem Modell existiert nur einmal.

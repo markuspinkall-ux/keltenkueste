@@ -15,7 +15,7 @@ func _initialize():
 	var sk0: Skeleton3D = sks[0]
 	for b in sk0.get_bone_count():
 		print(sk0.get_bone_name(b), " ", sk0.get_bone_global_rest(b).origin)
-	var cam := Camera3D.new(); cam.position = Vector3(0, 0, 2.4); cam.fov = 40; root.add_child(cam); cam.current = true
+	var cam := Camera3D.new(); cam.position = Vector3(0, 0.15, 2.0); cam.fov = 40; root.add_child(cam); cam.current = true
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-30, 25, 0); root.add_child(sun)
 	var env := WorldEnvironment.new(); var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color(0.35,0.42,0.5); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(0.7,0.7,0.7); env.environment = e; root.add_child(env)
 func _process(_d):

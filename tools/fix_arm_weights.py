@@ -75,5 +75,24 @@ for v in todo:
     J[v]=0; Wt[v]=0
     s_=sum(x[1] for x in items)
     for k,(jn,ww) in enumerate(items): J[v,k]=jn; Wt[v,k]=ww/s_
+# Kopf (Ohren, Haare): keine Gewichte an Schulter/Arm/Hand oberhalb des Halses
+head_b=bi['Head']; neck_b=bi['Neck']
+upper=[bi[k] for k in names if any(t in k for t in ['Shoulder','Arm','Hand'])]
+ny=JPOS['Neck'][1]; hy=JPOS['Head'][1]
+nfix=0
+for v in np.nonzero(P[:,1]>ny+0.004)[0]:
+    bad=np.isin(J[v],upper)&(Wt[v]>0)
+    if not bad.any(): continue
+    tgt=head_b if P[v,1]>hy-0.01 else neck_b
+    w={}
+    for k in range(4):
+        if Wt[v,k]<=0: continue
+        jn=tgt if J[v,k] in upper else J[v,k]
+        w[jn]=w.get(jn,0)+Wt[v,k]
+    items=sorted(w.items(),key=lambda x:-x[1])[:4]
+    J[v]=0; Wt[v]=0; s_=sum(x[1] for x in items)
+    for k,(jn,ww) in enumerate(items): J[v,k]=jn; Wt[v,k]=ww/s_
+    nfix+=1
+print("Kopf-Vertices korrigiert:",nfix)
 d[oj:oj+J.nbytes]=J.astype(J.dtype).tobytes(); d[ow:ow+Wt.nbytes]=Wt.astype(np.float32).tobytes()
 open(dst,'wb').write(d)

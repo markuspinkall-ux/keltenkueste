@@ -46,6 +46,12 @@ const UNITS := {
 		"cost": {}, "time": 1.0, "can_build": true, "gathers": "",
 		"desc": "Bestellt die Felder am Gehöft und erntet Nahrung.",
 	},
+	"kind": {
+		"name": "Kind", "model": "res://assets/models/units/kind.glb",
+		"height": 1.45, "yaw": 0.0, "speed": 4.2, "hp": 30, "damage": 1,
+		"cost": {}, "time": 1.0, "can_build": false, "gathers": "",
+		"desc": "Spielt im Dorf und tobt um das Lagerfeuer.",
+	},
 	"jaeger": {
 		"name": "Jäger", "model": "res://assets/models/units/jaeger.glb",
 		"height": 2.45, "yaw": 0.0, "speed": 5.0, "hp": 70, "damage": 30, "range": 20.0,
@@ -109,7 +115,7 @@ const MODEL_PATHS := [
 	"res://assets/models/units/krieger.glb", "res://assets/models/units/jaeger.glb", "res://assets/models/village/hof3.glb",
 	"res://assets/models/village/haus.glb", "res://assets/models/village/hof4.glb", "res://assets/models/village/hof1.glb",
 	"res://assets/models/village/hof2.glb", "res://assets/models/village/brunnen.glb", "res://assets/models/village/statue.glb",
-	"res://assets/models/units/frau.glb", "res://assets/models/units/frau2.glb", "res://assets/models/units/frau3.glb",
+	"res://assets/models/units/frau.glb", "res://assets/models/units/frau2.glb", "res://assets/models/units/frau3.glb", "res://assets/models/units/kind.glb",
 	"res://assets/models/buildings/saegewerk.glb",
 	"res://assets/models/buildings/holzlager.glb", "res://assets/models/buildings/schmiede.glb",
 	"res://assets/models/nature/goldmine.glb", "res://assets/models/nature/baeume.glb",
