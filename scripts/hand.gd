@@ -10,11 +10,23 @@ extends Node3D
 ##   Linke Taste auf freiem Land halten und ziehen -> Land greifen, Ansicht verschieben
 
 const SKIN := Color(0.93, 0.6, 0.36)
+# Maße des Hand-Modells in Pixeln der Textur (1752×2336)
+const HAND_PX := 2.0 / 1305.0
+const HAND_ORIGIN := Vector2(880, 1300)
+## Finger: [Knöchel, Spitze, halbe Breite in px, max. Beugewinkel]
+const FINGERS := [
+	[Vector2(440, 1040), Vector2(337, 540), 115.0, 3.1],   # kleiner Finger
+	[Vector2(650, 950), Vector2(612, 265), 120.0, 3.1],    # Ringfinger
+	[Vector2(860, 950), Vector2(866, 140), 125.0, 3.1],    # Mittelfinger
+	[Vector2(1105, 950), Vector2(1172, 280), 130.0, 3.1],  # Zeigefinger
+	[Vector2(1300, 1400), Vector2(1530, 930), 135.0, 1.7], # Daumen
+]
 const CAPACITY := {"holz": 100, "fisch": 60}
 
 var world: Node
 var visual: Node3D
-var fingers: Array = []      # je Finger: Array der Gelenk-Knoten
+var fingers: Array = []      # je Finger: Array der Gelenk-Knoten (alte Kugelhand, ungenutzt)
+var hand_mats: Array = []
 var curl := 0.0
 var curl_target := 0.0
 var held: Node3D = null
@@ -45,42 +57,35 @@ func setup(w: Node) -> void:
 
 
 func _build() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = SKIN
-	mat.roughness = 0.55
-	mat.rim_enabled = true
-	mat.rim = 0.5
-	mat.rim_tint = 0.3
 	visual = Node3D.new()
 	add_child(visual)
-	# Handfläche
-	var palm := MeshInstance3D.new()
-	var pm := SphereMesh.new()
-	pm.radius = 0.55
-	pm.height = 1.1
-	palm.mesh = pm
-	palm.scale = Vector3(1.2, 0.46, 1.1)
-	palm.material_override = mat
-	visual.add_child(palm)
-	# Handgelenk
-	var arm := MeshInstance3D.new()
-	var am := CylinderMesh.new()
-	am.top_radius = 0.28
-	am.bottom_radius = 0.33
-	am.height = 0.5
-	arm.mesh = am
-	arm.material_override = mat
-	arm.rotation.x = deg_to_rad(80)
-	arm.scale = Vector3(1.0, 1.0, 0.7)
-	arm.position = Vector3(0, 0.08, 0.72)
-	visual.add_child(arm)
-	# Finger (zeigen nach -Z)
-	var xs := [-0.48, -0.17, 0.15, 0.45]
-	var lens := [[0.4, 0.3, 0.24], [0.52, 0.36, 0.28], [0.54, 0.38, 0.28], [0.46, 0.32, 0.25]]
-	for f in 4:
-		fingers.append(_finger(mat, Vector3(xs[f], 0.04, -0.52 + absf(xs[f]) * 0.18), lens[f], 0.15 - absf(xs[f]) * 0.03, deg_to_rad(-xs[f] * 28.0)))
-	# Daumen seitlich
-	fingers.append(_finger(mat, Vector3(0.62, -0.02, 0.0), [0.4, 0.32], 0.16, deg_to_rad(-62)))
+	# Hand-Modell: aus der Tattoo-Textur extrudiert (tools/hand_from_texture.py),
+	# Finger beugen sich im Shader um ihre Knöchel.
+	var mesh: Mesh = load("res://assets/models/hand/gotteshand.obj")
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var sh: Shader = load("res://shaders/gotteshand.gdshader")
+	var tex: Texture2D = load("res://assets/models/hand/gotteshand.jpg")
+	var fb: Array = []
+	var fd: Array = []
+	for f in FINGERS:
+		var b := _img_to_local(f[0])
+		var t := _img_to_local(f[1])
+		var dir := (t - b).normalized()
+		fb.append(Vector4(b.x, b.y, dir.x, dir.y))
+		fd.append(Vector4(f[2] * HAND_PX, (t - b).length(), f[3], 0.0))
+	for s in mesh.get_surface_count():
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("tex", tex)
+		m.set_shader_parameter("palm_side", s == 1)
+		m.set_shader_parameter("fbase", fb)
+		m.set_shader_parameter("fdata", fd)
+		mi.set_surface_override_material(s, m)
+		hand_mats.append(m)
+	mi.scale = Vector3.ONE * 0.85
+	visual.add_child(mi)
 	visual.rotation.x = deg_to_rad(-8)
 
 	# Ladung, die unter der Hand hängt: Holzbündel oder Fische
@@ -120,6 +125,10 @@ func _build() -> void:
 		fi.visible = false
 		bundle.add_child(fi)
 		_fish.append(fi)
+
+
+func _img_to_local(p: Vector2) -> Vector2:
+	return (p - HAND_ORIGIN) * HAND_PX
 
 
 func _finger(mat: Material, base: Vector3, lens: Array, rad: float, yaw: float) -> Array:
@@ -253,6 +262,8 @@ func _process(delta: float) -> void:
 	else:
 		curl_target = 0.08 + sin(_wobble * 1.3) * 0.04
 	curl = lerpf(curl, curl_target, clampf(12.0 * delta, 0.0, 1.0))
+	for m in hand_mats:
+		(m as ShaderMaterial).set_shader_parameter("curl", curl)
 	for f in fingers.size():
 		var joints: Array = fingers[f]
 		for k in joints.size():
