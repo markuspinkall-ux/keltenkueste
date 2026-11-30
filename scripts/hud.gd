@@ -25,6 +25,17 @@ var minimap: Control
 var _msg_t := 0.0
 var _refresh_t := 0.0
 var _focus: Node3D = null
+signal dialog_next
+var bar_top: ColorRect
+var bar_bottom: ColorRect
+var dialog_panel: PanelContainer
+var dialog_name: Label
+var dialog_text: Label
+var quest_panel: PanelContainer
+var quest_title: Label
+var quest_text: Label
+var _top_bar: Control
+var _auto_t := 0.0
 
 
 func setup(w: Node) -> void:
@@ -38,6 +49,7 @@ func setup(w: Node) -> void:
 
 	# --- Obere Leiste
 	var top := PanelContainer.new()
+	_top_bar = top
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	top.custom_minimum_size.y = 32
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -182,6 +194,7 @@ func setup(w: Node) -> void:
 	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen   •   Rechtsklick: absetzen\nRechte Taste über Wald/Fischen halten: ernten, im Dorf klicken: verschenken   •   Land ziehen: Ansicht   •   F1: Hilfe"
 	root.add_child(hint_label)
 
+	_build_quest_ui(root)
 	_build_pause(root)
 	_build_help(root)
 
@@ -250,6 +263,10 @@ func _process(delta: float) -> void:
 	if _msg_t > 0.0:
 		_msg_t -= delta
 		msg_label.modulate.a = clampf(_msg_t, 0.0, 1.0)
+	if dialog_panel.visible and _auto_t > 0.0:
+		_auto_t -= delta
+		if _auto_t <= 0.0:
+			dialog_next.emit()
 	_refresh_t -= delta
 	if _refresh_t <= 0.0:
 		_refresh_t = 0.2
@@ -271,12 +288,127 @@ func set_focus(e: Node3D) -> void:
 	_focus = e
 
 
+func _build_quest_ui(root: Control) -> void:
+	# Auftragsanzeige oben links
+	quest_panel = PanelContainer.new()
+	quest_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	quest_panel.position = Vector2(10, 42)
+	quest_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var qs := _box(Color(0.13, 0.1, 0.07, 0.9), 2, 2, 2, 2, Color(1.0, 0.8, 0.25))
+	qs.set_corner_radius_all(6)
+	quest_panel.add_theme_stylebox_override("panel", qs)
+	quest_panel.visible = false
+	root.add_child(quest_panel)
+	var qv := VBoxContainer.new()
+	quest_panel.add_child(qv)
+	quest_title = Label.new()
+	quest_title.add_theme_font_size_override("font_size", 14)
+	quest_title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
+	qv.add_child(quest_title)
+	quest_text = Label.new()
+	quest_text.add_theme_font_size_override("font_size", 13)
+	qv.add_child(quest_text)
+	# Kinobalken
+	bar_top = ColorRect.new()
+	bar_top.color = Color.BLACK
+	bar_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	bar_top.custom_minimum_size.y = 0
+	bar_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar_top)
+	bar_bottom = ColorRect.new()
+	bar_bottom.color = Color.BLACK
+	bar_bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bar_bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bar_bottom)
+	bar_top.visible = false
+	bar_bottom.visible = false
+	# Dialogfenster
+	dialog_panel = PanelContainer.new()
+	dialog_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	dialog_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	dialog_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	dialog_panel.offset_bottom = -24
+	dialog_panel.custom_minimum_size = Vector2(760, 0)
+	var ds := _box(Color(0.1, 0.08, 0.05, 0.95), 2, 2, 2, 2, Color(1.0, 0.8, 0.25))
+	ds.set_corner_radius_all(8)
+	ds.content_margin_left = 18
+	ds.content_margin_right = 18
+	ds.content_margin_top = 12
+	ds.content_margin_bottom = 12
+	dialog_panel.add_theme_stylebox_override("panel", ds)
+	dialog_panel.visible = false
+	root.add_child(dialog_panel)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 6)
+	dialog_panel.add_child(dv)
+	dialog_name = Label.new()
+	dialog_name.add_theme_font_size_override("font_size", 18)
+	dialog_name.add_theme_color_override("font_color", Color(1.0, 0.82, 0.3))
+	dv.add_child(dialog_name)
+	dialog_text = Label.new()
+	dialog_text.add_theme_font_size_override("font_size", 17)
+	dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialog_text.custom_minimum_size.x = 720
+	dv.add_child(dialog_text)
+	var more := Label.new()
+	more.text = "Klick oder Leertaste: weiter"
+	more.add_theme_font_size_override("font_size", 11)
+	more.modulate = Color(1, 1, 1, 0.55)
+	more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dv.add_child(more)
+
+
+func set_cinematic(on: bool) -> void:
+	var vh := get_viewport().get_visible_rect().size.y
+	var h := vh * 0.1
+	bar_top.visible = on
+	bar_bottom.visible = on
+	bar_top.offset_bottom = h
+	bar_bottom.offset_top = -h
+	_top_bar.visible = not on
+	minimap.visible = not on
+	hint_label.visible = not on
+	info_panel.visible = false
+	quest_panel.visible = quest_panel.visible and not on
+	if not on:
+		dialog_panel.visible = false
+
+
+func show_dialog(who: String, text: String) -> void:
+	dialog_name.text = who
+	dialog_text.text = text
+	dialog_panel.visible = true
+
+
+## Zeigt eine Dialogzeile und wartet auf Klick / Leertaste (oder automatisch im Testmodus).
+func dialog(who: String, text: String, auto := 0.0) -> void:
+	show_dialog(who, text)
+	_auto_t = auto
+	await dialog_next
+	dialog_panel.visible = false
+
+
+func set_quest(title: String, text: String, urgent: bool) -> void:
+	quest_panel.visible = title != "" and not world.cutscene
+	quest_title.text = title
+	quest_text.text = text
+	quest_text.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if urgent else TEXT)
+
+
 func _refresh_info() -> void:
+	if world.cutscene:
+		info_panel.visible = false
+		return
 	var e := _focus
 	if e == null or not is_instance_valid(e):
 		info_panel.visible = false
 		return
 	info_panel.visible = true
+	if e.kind == "unit" and world.quest and world.quest.is_giver(e):
+		info_title.text = e.display_name
+		info_text.text = "Hat ein Anliegen an dich!\nKlicke ihn an, um zuzuhören."
+		return
 	if e.kind == "unit":
 		info_title.text = e.display_name
 		var home_txt := ""
@@ -378,6 +510,16 @@ F5 – Speichern   F9 – Laden   F11 – Vollbild   F1 – Hilfe schließen"""
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if dialog_panel.visible and not pause_panel.visible:
+		var adv := false
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			adv = true
+		elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+			adv = true
+		if adv:
+			dialog_next.emit()
+			get_viewport().set_input_as_handled()
+			return
 	if pause_panel.visible and event is InputEventKey and event.pressed and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
 		toggle_pause()
 		get_viewport().set_input_as_handled()

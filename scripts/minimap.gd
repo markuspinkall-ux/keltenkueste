@@ -47,6 +47,14 @@ func _draw() -> void:
 	for u in world.units:
 		if u.visible:
 			draw_circle(_to_map(u.global_position), 2.2, Color.WHITE if u.selected else Color(0.35, 0.75, 1.0))
+	# Auftrag: goldene Markierung
+	if world.quest and world.quest._gold_target and is_instance_valid(world.quest._gold_target):
+		var gp := _to_map(world.quest._gold_target.global_position)
+		var pr := 4.0 + sin(Time.get_ticks_msec() * 0.008) * 1.5
+		draw_circle(gp, pr + 2.0, Color(1.0, 0.82, 0.2, 0.5))
+		draw_circle(gp, pr, Color(1.0, 0.85, 0.25))
+	elif world.quest and world.quest.state == "wartet" and is_instance_valid(world.quest.giver):
+		draw_circle(_to_map(world.quest.giver.global_position), 3.5, Color(1.0, 0.85, 0.25))
 	# Kamera-Sichtbereich
 	var cam: Camera3D = world.rig.cam
 	var vs := get_viewport().get_visible_rect().size

@@ -181,6 +181,13 @@ func has_save() -> bool:
 	return FileAccess.file_exists(SAVE_PATH)
 
 
+## Speichert sofort ein Bildschirmfoto (für Tests / Szenen-Screenshots).
+func snap(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("SNAP ", path)
+
+
 func user_arg(prefix: String) -> String:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with(prefix):

@@ -295,7 +295,7 @@ func _velocity() -> Vector3:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if world.paused:
+	if world.paused or world.cutscene:
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -305,6 +305,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				picked_this_press = false
 				if held == null and cargo > 0:
 					_drop_cargo()
+					picked_this_press = true
+				elif held == null and hover and world.quest and world.quest.is_giver(hover):
+					# Dorfbewohner mit Ausrufezeichen: Anliegen anhören
+					world.quest.start()
 					picked_this_press = true
 				elif held == null:
 					if hover and is_instance_valid(hover) and hover.can_be_grabbed():

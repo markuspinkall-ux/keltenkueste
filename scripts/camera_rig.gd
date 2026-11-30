@@ -13,6 +13,7 @@ var bounds := 160.0
 var edge_scroll := true
 var _rotating := false
 var _mouse_seen := false
+var locked := false          # während Filmszenen keine Spielersteuerung
 var _lift := 0.0
 
 const MIN_DIST := 14.0
@@ -34,6 +35,8 @@ func center_on(p: Vector3) -> void:
 
 func _process(delta: float) -> void:
 	var move := Vector2(Input.get_axis("cam_left", "cam_right"), Input.get_axis("cam_up", "cam_down"))
+	if locked:
+		move = Vector2.ZERO
 	if edge_scroll and _mouse_seen and DisplayServer.window_is_focused() and not _rotating:
 		var vp := get_viewport()
 		var mp := vp.get_mouse_position()
@@ -50,7 +53,7 @@ func _process(delta: float) -> void:
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	focus += (right * move.x - forward * move.y) * spd * delta
 
-	var rot := Input.get_axis("cam_rot_left", "cam_rot_right")
+	var rot := 0.0 if locked else Input.get_axis("cam_rot_left", "cam_rot_right")
 	yaw += rot * 1.6 * delta
 
 	focus.x = clampf(focus.x, -bounds, bounds)
@@ -85,6 +88,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if locked:
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:

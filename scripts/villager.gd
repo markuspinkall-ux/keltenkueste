@@ -5,7 +5,7 @@ extends Unit
 ##   18–21:30 Abend am Lagerfeuer · danach Schlaf im eigenen Haus.
 ## Die Gotteshand kann sie hochheben, absetzen und werfen.
 
-enum V { NORMAL, HELD, FLYING, STUNNED, SLEEPING, DEAD }
+enum V { NORMAL, HELD, FLYING, STUNNED, SLEEPING, DEAD, DROWNING }
 
 const ROLE_NAMES := {
 	"holzfaeller": "Holzfäller", "goldgraeber": "Goldgräber", "jaeger": "Jäger",
@@ -28,6 +28,11 @@ var farm_spot = null
 var mood_t := 0.0          # Flucht / Winken vor der Gotteshand
 var mood := ""
 var base_speed := 4.5
+var cant_swim := false        # Nichtschwimmer: geht im Wasser unter statt zu schwimmen
+var quest_role := ""          # z. B. "bruder" – Auftragsfigur
+var corpse_carryable := false # Leichnam darf von der Hand getragen werden
+var _cry_t := 0.0
+var was_dead := false
 
 
 func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm: String) -> void:
@@ -51,9 +56,12 @@ func short_status() -> String:
 		V.STUNNED: return "Benommen"
 		V.SLEEPING: return "Schläft"
 		V.DEAD: return "Tot"
+		V.DROWNING: return "Ertrinkt! Kann nicht schwimmen!"
 	if swimming:
 		return "Schwimmt"
 	if state == S.IDLE or state == S.MOVE:
+		if quest_role == "auftraggeber" and world.quest and world.quest.state == "laeuft":
+			return "Wartet voller Sorge auf seinen Bruder"
 		match day_phase:
 			"mittag": return "Mittagspause"
 			"abend": return "Am Lagerfeuer"
@@ -68,11 +76,14 @@ func activity_text() -> String:
 # ------------------------------------------------------------------ Hand
 func can_be_grabbed() -> bool:
 	if vmode == V.DEAD:
-		return false
+		return corpse_carryable
+	if vmode == V.DROWNING:
+		return true
 	return vmode in [V.NORMAL, V.STUNNED] and visible
 
 
 func pick_up() -> void:
+	was_dead = vmode == V.DEAD
 	vmode = V.HELD
 	state = S.IDLE
 	hunting = false
@@ -92,7 +103,13 @@ func release(v: Vector3) -> void:
 func _process(delta: float) -> void:
 	match vmode:
 		V.HELD:
-			_dangle(delta)
+			if was_dead:
+				pivot.rotation = Vector3(0, 0, PI * 0.5)
+			else:
+				_dangle(delta)
+			return
+		V.DROWNING:
+			_drown_anim(delta)
 			return
 		V.FLYING:
 			_fly(delta)
@@ -112,6 +129,13 @@ func _process(delta: float) -> void:
 			return
 		V.DEAD:
 			return
+	# Auftraggeber steht während Filmszenen still und schaut zur Kamera
+	if quest_role != "" and world.cutscene:
+		moving = false
+		working = false
+		state = S.IDLE
+		_animate(delta)
+		return
 	# langsam heilen
 	hp = mini(max_hp, hp + (1 if randf() < delta * 0.5 else 0))
 	# Furcht treibt zur Arbeit an
@@ -193,8 +217,16 @@ func _fly(delta: float) -> void:
 			break
 	var h: float = world.terrain.height_at(global_position.x, global_position.z)
 	if h < Game.SEA_LEVEL - 0.3 and global_position.y <= Game.SEA_LEVEL:
-		# ins Meer geplatscht -> schwimmt zurück
 		world.splash(Vector3(global_position.x, Game.SEA_LEVEL, global_position.z))
+		if was_dead:
+			global_position.y = Game.SEA_LEVEL - 0.3
+			vmode = V.DEAD
+			pivot.rotation = Vector3(0, 0, PI * 0.5)
+			return
+		if cant_swim:
+			start_drowning()
+			return
+		# ins Meer geplatscht -> schwimmt zurück
 		global_position.y = maxf(h, Game.SEA_LEVEL - 1.5)
 		pivot.rotation = Vector3.ZERO
 		vmode = V.NORMAL
@@ -203,6 +235,10 @@ func _fly(delta: float) -> void:
 	if global_position.y <= h:
 		var impact := vel.length()
 		global_position.y = h
+		if was_dead:
+			vmode = V.DEAD
+			pivot.rotation = Vector3(0, 0, PI * 0.5)
+			return
 		if impact > 18.0:
 			var dmg := int((impact - 18.0) * 4.0)
 			hp -= dmg
@@ -220,6 +256,43 @@ func _fly(delta: float) -> void:
 			pivot.rotation = Vector3.ZERO
 			vmode = V.NORMAL
 			day_phase = ""
+
+
+func start_drowning() -> void:
+	vmode = V.DROWNING
+	visible = true
+	state = S.IDLE
+	global_position.y = Game.SEA_LEVEL - 1.4
+
+
+func _drown_anim(delta: float) -> void:
+	# Arme rudern, Kopf geht unter und taucht wieder auf
+	var t := Time.get_ticks_msec() / 1000.0
+	global_position.y = Game.SEA_LEVEL - 1.5 + sin(t * 3.1) * 0.45
+	moving = true
+	working = true
+	var old := speed
+	speed = 14.0
+	_animate(delta)
+	speed = old
+	pivot.rotation.z = sin(t * 5.0) * 0.35
+	pivot.rotation.x = sin(t * 3.7) * 0.25
+	_cry_t -= delta
+	if _cry_t <= 0.0:
+		_cry_t = randf_range(1.6, 2.6)
+		world.splash(Vector3(global_position.x, Game.SEA_LEVEL, global_position.z))
+		world.float_text(global_position + Vector3.UP * 3.2, ["Hilfe!", "Ich kann nicht schwimmen!", "Hilfe! Bitte!"][randi() % 3], Color(0.7, 0.9, 1.0))
+	_update_status_label(delta)
+
+
+## Ertrunken: treibt leblos an der Oberfläche, kann aber noch getragen werden.
+func drown_die() -> void:
+	vmode = V.DEAD
+	hp = 0
+	corpse_carryable = true
+	global_position.y = Game.SEA_LEVEL - 0.3
+	pivot.rotation = Vector3(0, 0, PI * 0.5)
+	pivot.position.y = 0.0
 
 
 func _die() -> void:
@@ -256,6 +329,16 @@ func wake_up(stunned := false) -> void:
 
 # ------------------------------------------------------------------ Tagesablauf
 func _think() -> void:
+	# Auftraggeber wartet während des Auftrags besorgt am Lagerfeuer
+	if quest_role == "auftraggeber" and world.quest and world.quest.state == "laeuft":
+		var spot: Vector3 = world.campfire_pos + Vector3(3.5, 0, 3.0)
+		if _flat_dist(spot) > 1.5:
+			if state != S.MOVE:
+				cmd_move(spot)
+		else:
+			var sea: Vector3 = world.quest.sea_pos
+			rotation.y = lerp_angle(rotation.y, atan2(sea.x - global_position.x, sea.z - global_position.z), 0.5)
+		return
 	var ph: String = world.schedule_phase(personal_offset)
 	if ph != day_phase:
 		day_phase = ph

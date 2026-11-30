@@ -53,6 +53,8 @@ var _rock_mat: StandardMaterial3D
 var campfire_pos := Vector3.ZERO
 var deer_timer := 0.0
 var paused := false
+var cutscene := false
+var quest: QuestBrother
 
 
 func _ready() -> void:
@@ -94,6 +96,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 	_spawn_villagers()
+	_setup_quest()
 
 	Game.start_music()
 	Game.start_coast_sounds()
@@ -117,6 +120,9 @@ func _ready() -> void:
 	var h_arg := Game.user_arg("--hour=")
 	if h_arg != "":
 		Game.hour = float(h_arg)
+	var qt := Game.user_arg("--questtest=")
+	if qt != "":
+		_quest_test.call_deferred(qt)
 	if OS.get_cmdline_user_args().has("--handtest"):
 		_hand_test.call_deferred()
 	if OS.get_cmdline_user_args().has("--nohud"):
@@ -375,6 +381,104 @@ func _spawn_animals() -> void:
 		herds += 1
 		for _k in rng.randi_range(2, 3):
 			_spawn_deer(Vector3(x + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)))
+
+
+# ====================================================================== Aufträge / Filmszenen
+func _setup_quest() -> void:
+	var giver: Villager = null
+	for u in units:
+		if u.role == "bauer":
+			giver = u
+			break
+	if giver == null:
+		return
+	quest = QuestBrother.new()
+	quest.name = "Auftrag_Bruder"
+	add_child(quest)
+	quest.setup(self, giver)
+
+
+func begin_cutscene() -> void:
+	cutscene = true
+	rig.locked = true
+	if hand:
+		hand.visible = false
+		hand.set_process(false)
+		if hand.hover and is_instance_valid(hand.hover):
+			hand.hover.set_selected(false)
+		hand.hover = null
+	hud.set_cinematic(true)
+
+
+func end_cutscene() -> void:
+	cutscene = false
+	rig.locked = false
+	if hand:
+		hand.set_process(true)
+		hand.visible = true
+	hud.set_cinematic(false)
+
+
+## Kamerafahrt zu einem Punkt; wartet, bis die Fahrt beendet ist.
+func cine_to(p: Vector3, dist: float, dur: float) -> void:
+	var target := Vector3(p.x, maxf(terrain.height_at(p.x, p.z), Game.SEA_LEVEL), p.z)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(rig, "focus", target, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(rig, "target_dist", dist, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(rig, "dist", dist, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tw.finished
+
+
+## Testablauf (nur mit --questtest=lebend|tot): spielt den Auftrag durch und fotografiert jede Szene.
+func _quest_test(mode: String) -> void:
+	var dir := "/tmp/quest_" + mode
+	DirAccess.make_dir_recursive_absolute(dir)
+	await get_tree().create_timer(1.0).timeout
+	var g: Villager = quest.giver
+	g.cmd_stop()
+	rig.center_on(g.global_position + Vector3(0, 0, 4))
+	rig.target_dist = 24.0
+	rig.dist = 24.0
+	await get_tree().create_timer(1.2).timeout
+	var sp := rig.cam.unproject_position(g.global_position + Vector3.UP * 1.4)
+	get_viewport().warp_mouse(sp)
+	await get_tree().create_timer(0.8).timeout
+	await Game.snap(dir + "/01_ausrufezeichen.png")
+	quest.snap_prefix = dir + "/szene"
+	quest.auto_advance = 0.3
+	quest._snap_i = 1
+	await quest.start()
+	# Nach der Filmszene: goldene Markierung + Zeitlimit
+	rig.center_on(quest.brother.global_position)
+	rig.target_dist = 30.0
+	await get_tree().create_timer(2.0).timeout
+	await Game.snap(dir + "/10_ziel_golden.png")
+	var b: Villager = quest.brother
+	if mode == "tot":
+		quest.drown_t = 1.0
+		await get_tree().create_timer(2.5).timeout
+		await Game.snap(dir + "/11_ertrunken.png")
+	hand.global_position = b.global_position + Vector3.UP * 4.0
+	hand._grab(b)
+	await get_tree().create_timer(0.3).timeout
+	rig.center_on(g.global_position)
+	rig.target_dist = 26.0
+	var steps := 12
+	var start := hand.global_position
+	for i in steps:
+		hand.global_position = start.lerp(g.global_position + Vector3(4, 6, 0), float(i + 1) / steps)
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	await Game.snap(dir + "/12_getragen.png")
+	quest._snap_i = 12
+	hand.ground = g.global_position + Vector3(3.5, 0, 0)
+	hand.ground.y = terrain.height_at(hand.ground.x, hand.ground.z)
+	hand._place()
+	await get_tree().create_timer(8.0).timeout
+	await Game.snap(dir + "/20_danach.png")
+	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment)
+	get_tree().quit()
 
 
 # ====================================================================== Tageszeit
@@ -656,6 +760,10 @@ func deliver_cargo(p: Vector3, type: String, amount: int) -> bool:
 
 
 func on_villager_died(v: Node3D) -> void:
+	if v.quest_role != "":
+		v.corpse_carryable = true
+		Game.add_alignment(-15.0)
+		return
 	units.erase(v)
 	Game.add_alignment(-15.0)
 	Game.notify("%s ist gestorben. Das Volk trauert – und fürchtet dich." % v.villager_name)
