@@ -404,7 +404,7 @@ func _process(delta: float) -> void:
 				state = S.ATTACK
 				work_timer = 0.5
 		S.SHOOT:
-			if not _valid(target_node):
+			if not _valid(target_node) or target_node.get("god_carcass") == true:
 				_after_hunt()
 			elif target_node.dead:
 				state = S.TO_CARCASS
@@ -429,7 +429,7 @@ func _process(delta: float) -> void:
 						if is_instance_valid(prey) and not prey.dead:
 							prey.damage(def.damage, me))
 		S.TO_CARCASS:
-			if not _valid(target_node):
+			if not _valid(target_node) or target_node.get("god_carcass") == true:
 				_after_hunt()
 			elif _move_to(target_node.global_position, target_node.radius + 0.6, delta, target_node):
 				state = S.PICKUP

@@ -54,7 +54,12 @@ var campfire_pos := Vector3.ZERO
 var deer_timer := 0.0
 var paused := false
 var cutscene := false
-var quest: QuestBrother
+var quest: Quest              # aktuell aktiver Auftrag (immer nur einer)
+var quest_index := 0
+var carcasses: Array = []     # von der Gotteshand erlegte Rehe
+## Auftragskette: [Skript, Rolle des Auftraggebers]. Der nächste erscheint erst nach dem vorigen.
+const QUEST_CHAIN := [["res://scripts/quest_brother.gd", "bauer"], ["res://scripts/quest_hunter.gd", "jaeger"]]
+const QUEST_PAUSE := 20.0      # Sekunden bis zum nächsten Auftrag
 
 
 func _ready() -> void:
@@ -385,17 +390,63 @@ func _spawn_animals() -> void:
 
 # ====================================================================== Aufträge / Filmszenen
 func _setup_quest() -> void:
+	_start_quest(0)
+
+
+## Startet Auftrag Nr. idx der Kette (vorheriger Auftrag wird entfernt).
+func _start_quest(idx: int) -> void:
+	if quest and is_instance_valid(quest):
+		if quest.state == "fertig":
+			quest.queue_free()
+		else:
+			quest.abort()
+	quest = null
+	quest_index = idx
+	if idx >= QUEST_CHAIN.size():
+		return
+	var role: String = QUEST_CHAIN[idx][1]
 	var giver: Villager = null
+	var best := INF
 	for u in units:
-		if u.role == "bauer":
-			giver = u
-			break
+		if u.role == role and u.quest_role == "" and u.vmode != Villager.V.DEAD:
+			var d: float = u.global_position.distance_to(village_center())
+			if d < best:
+				best = d
+				giver = u
 	if giver == null:
 		return
-	quest = QuestBrother.new()
-	quest.name = "Auftrag_Bruder"
+	quest = load(QUEST_CHAIN[idx][0]).new()
+	quest.name = "Auftrag_%d" % (idx + 1)
 	add_child(quest)
 	quest.setup(self, giver)
+
+
+func on_quest_finished(q: Quest) -> void:
+	if q != quest:
+		return
+	quest_index += 1
+	if quest_index >= QUEST_CHAIN.size():
+		return
+	var idx := quest_index
+	await get_tree().create_timer(QUEST_PAUSE).timeout
+	if quest_index == idx and (quest == null or quest.state == "fertig"):
+		_start_quest(idx)
+		Game.notify("Jemand im Dorf hat ein Anliegen an dich – achte auf das goldene „!“.")
+
+
+# ---------------------------------------------------------------- Erlegte Rehe (Gotteshand)
+func on_carcass_landed(a: Node3D) -> void:
+	# Läuft ein Auftrag, der Rehe sammelt, übernimmt er die Übergabe
+	if quest and quest.has_method("wants_carcasses") and quest.wants_carcasses():
+		return
+	if Vector2(a.global_position.x - village_center().x, a.global_position.z - village_center().z).length() > 60.0:
+		return
+	Game.add_res("nahrung", 40)
+	Game.add_alignment(2.0)
+	Game.add_faith(0.5)
+	float_text(a.global_position + Vector3.UP * 3.0, "+40 Nahrung (Reh)", Game.RES_COLORS["nahrung"])
+	world_text_faith(a.global_position + Vector3.UP * 1.5, 0.5, 2.0)
+	a._remove_carcass(false)
 
 
 func begin_cutscene() -> void:
@@ -432,6 +483,9 @@ func cine_to(p: Vector3, dist: float, dur: float) -> void:
 
 ## Testablauf (nur mit --questtest=lebend|tot): spielt den Auftrag durch und fotografiert jede Szene.
 func _quest_test(mode: String) -> void:
+	if mode == "jaeger":
+		await _quest_test_hunter()
+		return
 	var dir := "/tmp/quest_" + mode
 	DirAccess.make_dir_recursive_absolute(dir)
 	await get_tree().create_timer(1.0).timeout
@@ -478,6 +532,97 @@ func _quest_test(mode: String) -> void:
 	await get_tree().create_timer(8.0).timeout
 	await Game.snap(dir + "/20_danach.png")
 	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment)
+	get_tree().quit()
+
+
+## Testablauf Auftrag 2 (--questtest=jaeger): Auftrag 1 gilt als erledigt, die Kette startet den Jäger-Auftrag.
+func _quest_test_hunter() -> void:
+	var dir := "/tmp/quest_jaeger"
+	DirAccess.make_dir_recursive_absolute(dir)
+	await get_tree().create_timer(0.5).timeout
+	await Game.snap(dir + "/00_auftrag1_aktiv.png")
+	var q1 := quest
+	q1.state = "fertig"
+	q1._remove_marker()
+	q1._finish()
+	print("QUESTTEST Kette: nach Auftrag 1 aktiv=", quest.state, " index=", quest_index)
+	# Wartezeit der Kette abkürzen
+	_start_quest(1)
+	var q: QuestHunter = quest
+	var g: Villager = q.giver
+	# Jäger humpelt zu seiner Hütte
+	for i in 40:
+		await get_tree().create_timer(0.5).timeout
+		if g._flat_dist(q.wait_spot()) < 1.6:
+			break
+	rig.center_on(g.global_position + Vector3(0, 0, 4))
+	rig.target_dist = 22.0
+	rig.dist = 22.0
+	await get_tree().create_timer(1.2).timeout
+	var sp := rig.cam.unproject_position(g.global_position + Vector3.UP * 1.4)
+	get_viewport().warp_mouse(sp)
+	await get_tree().create_timer(0.8).timeout
+	hud.set_focus(g)
+	await Game.snap(dir + "/01_ausrufezeichen.png")
+	q.snap_prefix = dir + "/szene"
+	q.auto_advance = 0.3
+	q._snap_i = 1
+	await q.start()
+	# Nach der Filmszene: goldene Rehe
+	rig.center_on(q.herd_pos)
+	rig.target_dist = 34.0
+	await get_tree().create_timer(2.0).timeout
+	await Game.snap(dir + "/09_rehe_golden.png")
+	for n in QuestHunter.NEEDED:
+		var deer: Animal = null
+		for t in q.gold_targets:
+			if is_instance_valid(t) and t is Animal and not t.dead:
+				deer = t
+				break
+		if deer == null:
+			print("QUESTTEST: kein Reh gefunden")
+			break
+		if n == 0:
+			rig.center_on(deer.global_position)
+			rig.target_dist = 30.0
+			rig.dist = 30.0
+			await get_tree().create_timer(1.2).timeout
+			get_viewport().warp_mouse(rig.cam.unproject_position(deer.global_position + Vector3.UP * 0.8))
+			await get_tree().create_timer(1.0).timeout
+			await Game.snap(dir + "/10_hand_ueber_reh.png")
+		hand.global_position = deer.global_position + Vector3.UP * 3.0
+		hand._grab(deer)
+		await get_tree().create_timer(0.6).timeout
+		if n == 0:
+			await Game.snap(dir + "/11_reh_in_der_hand.png")
+		var dest: Vector3 = g.global_position + Vector3(2.5 + n * 0.8, 0, 2.0 - n * 1.0)
+		if n == 0:
+			rig.center_on(g.global_position)
+			rig.target_dist = 17.0
+			await get_tree().create_timer(1.0).timeout
+			get_viewport().warp_mouse(rig.cam.unproject_position(dest + Vector3(-2.0, 0, 0)))
+			await get_tree().create_timer(1.2).timeout
+			await Game.snap(dir + "/12_reh_getragen.png")
+		hand.global_position = dest + Vector3(0, 5, 0)
+		hand.ground = Vector3(dest.x, terrain.height_at(dest.x, dest.z), dest.z)
+		if n == QuestHunter.NEEDED - 1:
+			q._snap_i = 14
+		hand._place()
+		await get_tree().create_timer(1.0).timeout
+		if n == 0:
+			await Game.snap(dir + "/13_erstes_reh_abgegeben.png")
+		if n == 2:
+			await get_tree().create_timer(0.5).timeout
+			await Game.snap(dir + "/14_drei_von_fuenf.png")
+		print("QUESTTEST Reh ", n + 1, " abgegeben: ", q.delivered)
+	while q.state != "fertig":
+		await get_tree().create_timer(0.5).timeout
+	rig.center_on(g.global_position)
+	rig.target_dist = 22.0
+	hand.global_position = g.global_position + Vector3(8, 6, 6)
+	await get_tree().create_timer(3.0).timeout
+	await Game.snap(dir + "/20_danach.png")
+	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment, " nahrung=", Game.res["nahrung"], " index=", quest_index)
 	get_tree().quit()
 
 
@@ -581,6 +726,12 @@ func pick_grabbable(mp: Vector2) -> Node3D:
 	for s in stones:
 		if s.can_be_grabbed():
 			cands.append(s)
+	for a in animals:
+		if a.can_be_grabbed():
+			cands.append(a)
+	for a in carcasses:
+		if is_instance_valid(a) and a.can_be_grabbed():
+			cands.append(a)
 	for e in cands:
 		var pos: Vector3 = e.global_position
 		if cam.is_position_behind(pos):
@@ -590,7 +741,7 @@ func pick_grabbable(mp: Vector2) -> Node3D:
 		var r := maxf((cam.unproject_position(pos + right * e.radius) - b).length(), 12.0)
 		if mp.x < minf(b.x, t.x) - r or mp.x > maxf(b.x, t.x) + r or mp.y < minf(b.y, t.y) - r * 0.4 or mp.y > maxf(b.y, t.y) + r * 0.5:
 			continue
-		var score: float = cam.global_position.distance_to(pos) + (0.0 if e.kind == "unit" else 4.0)
+		var score: float = cam.global_position.distance_to(pos) + (0.0 if e.kind == "unit" else (2.0 if e.kind == "animal" else 4.0))
 		if score < best_score:
 			best_score = score
 			best = e
@@ -900,6 +1051,8 @@ func save_game() -> void:
 	for f in fish_schools:
 		fl.append(f.amount)
 	d["fish"] = fl
+	# Auftragskette: erledigte Aufträge bleiben erledigt; ein laufender beginnt neu
+	d["quest"] = quest_index + (1 if quest and quest.state == "fertig" else 0)
 	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
 	if f == null:
 		Game.notify("Speichern fehlgeschlagen!")
@@ -981,6 +1134,14 @@ func load_game() -> void:
 	rig.target_dist = float(d.camera.dist)
 	rig.dist = rig.target_dist
 	_obstacles_dirty = true
+	for a in carcasses.duplicate():
+		if is_instance_valid(a):
+			a.queue_free()
+	carcasses = []
+	if quest and is_instance_valid(quest):
+		quest.abort()
+	quest = null
+	_start_quest(int(d.get("quest", 0)))
 	Game.resources_changed.emit()
 	Game.notify("Spielstand geladen.")
 

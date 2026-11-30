@@ -33,6 +33,7 @@ var quest_role := ""          # z. B. "bruder" – Auftragsfigur
 var corpse_carryable := false # Leichnam darf von der Hand getragen werden
 var _cry_t := 0.0
 var was_dead := false
+var limp := false             # verstauchtes Bein: humpelt langsam
 
 
 func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm: String) -> void:
@@ -60,8 +61,8 @@ func short_status() -> String:
 	if swimming:
 		return "Schwimmt"
 	if state == S.IDLE or state == S.MOVE:
-		if quest_role == "auftraggeber" and world.quest and world.quest.state == "laeuft":
-			return "Wartet voller Sorge auf seinen Bruder"
+		if quest_role == "auftraggeber" and world.quest and world.quest.holds_giver():
+			return world.quest.giver_status()
 		match day_phase:
 			"mittag": return "Mittagspause"
 			"abend": return "Am Lagerfeuer"
@@ -140,6 +141,8 @@ func _process(delta: float) -> void:
 	hp = mini(max_hp, hp + (1 if randf() < delta * 0.5 else 0))
 	# Furcht treibt zur Arbeit an
 	speed = base_speed * (1.0 + Game.fear() * 0.25)
+	if limp:
+		speed = base_speed * 0.32
 	_react_to_hand(delta)
 	if mood_t > 0.0:
 		mood_t -= delta
@@ -154,6 +157,13 @@ func _process(delta: float) -> void:
 		think_t = 1.0
 		_think()
 	super._process(delta)
+	if limp:
+		# Humpeln: bei jedem zweiten Schritt zur Seite kippen und einknicken
+		if moving:
+			pivot.rotation.z = maxf(sin(phase * 0.5), 0.0) * 0.16
+			pivot.position.y -= maxf(sin(phase * 0.5), 0.0) * 0.12
+		else:
+			pivot.rotation.z = lerpf(pivot.rotation.z, 0.07, 0.1)
 
 
 ## Reaktion auf die Gotteshand: Bei Furcht fliehen, bei Liebe winken.
@@ -329,15 +339,17 @@ func wake_up(stunned := false) -> void:
 
 # ------------------------------------------------------------------ Tagesablauf
 func _think() -> void:
-	# Auftraggeber wartet während des Auftrags besorgt am Lagerfeuer
-	if quest_role == "auftraggeber" and world.quest and world.quest.state == "laeuft":
-		var spot: Vector3 = world.campfire_pos + Vector3(3.5, 0, 3.0)
+	# Auftraggeber wartet während des Auftrags an seinem Platz (Lagerfeuer, Haustür …)
+	if quest_role == "auftraggeber" and world.quest and world.quest.holds_giver():
+		var spot: Vector3 = world.quest.wait_spot()
 		if _flat_dist(spot) > 1.5:
 			if state != S.MOVE:
 				cmd_move(spot)
 		else:
-			var sea: Vector3 = world.quest.sea_pos
-			rotation.y = lerp_angle(rotation.y, atan2(sea.x - global_position.x, sea.z - global_position.z), 0.5)
+			if state != S.IDLE:
+				cmd_stop()
+			var lp: Vector3 = world.quest.look_pos()
+			rotation.y = lerp_angle(rotation.y, atan2(lp.x - global_position.x, lp.z - global_position.z), 0.5)
 		return
 	var ph: String = world.schedule_phase(personal_offset)
 	if ph != day_phase:

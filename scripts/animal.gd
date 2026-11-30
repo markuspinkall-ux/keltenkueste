@@ -33,6 +33,14 @@ var anim_mats: Array = []
 var _killer: Node3D = null
 var walk_amt := 0.0
 var graze_amt := 0.0
+# Gotteshand: Rehe sterben beim Zugriff sofort und bleiben als Beute greifbar
+var god_carcass := false
+var held := false
+var flying := false
+var vel := Vector3.ZERO
+var rot_t := 0.0            # Kadaver verrottet nach einiger Zeit
+const GRAVITY := 22.0
+const ROT_TIME := 300.0
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -73,6 +81,8 @@ func set_selected(v: bool) -> void:
 
 
 func status_text() -> String:
+	if god_carcass:
+		return "Erlegtes Reh. Bring es den Dorfbewohnern als Nahrung."
 	if type == "reh":
 		return "Wildtier. Krieger können es jagen (bringt Nahrung)."
 	return "Ein Frosch am Bach. Quak."
@@ -131,7 +141,84 @@ func _start_flee(from: Vector3) -> void:
 		timer = 2.0
 
 
+# ------------------------------------------------------------------ Gotteshand
+func can_be_grabbed() -> bool:
+	if type != "reh" or held or flying:
+		return false
+	if dead:
+		return god_carcass
+	return true
+
+
+func pick_up() -> void:
+	held = true
+	flying = false
+	set_selected(false)
+	if not dead:
+		# Ein Griff der göttlichen Hand – das Reh stirbt sofort
+		dead = true
+		god_carcass = true
+		state = S.DEAD
+		world.on_animal_died(self)
+		world.carcasses.append(self)
+		world.float_text(global_position + Vector3.UP * 2.5, "Das Reh ist tot", Color(1.0, 0.85, 0.6))
+		for m in anim_mats:
+			m.set_shader_parameter("walk_amount", 0.0)
+		pivot.position = Vector3.ZERO
+		pivot.rotation = Vector3(0, 0, PI * 0.5)
+	rot_t = 0.0
+
+
+func release(v: Vector3) -> void:
+	held = false
+	flying = true
+	vel = v
+
+
+func _carcass(delta: float) -> void:
+	if held:
+		return
+	if flying:
+		vel.y -= GRAVITY * delta
+		global_position += vel * delta
+		var h: float = world.terrain.height_at(global_position.x, global_position.z)
+		if h < Game.SEA_LEVEL - 0.5 and global_position.y < Game.SEA_LEVEL:
+			world.splash(Vector3(global_position.x, Game.SEA_LEVEL, global_position.z))
+			_remove_carcass(true)
+			return
+		if global_position.y <= h:
+			global_position.y = h
+			if vel.length() > 8.0:
+				world.dust(global_position)
+				vel = Vector3(vel.x * 0.35, absf(vel.y) * 0.25, vel.z * 0.35)
+			else:
+				flying = false
+				vel = Vector3.ZERO
+				world.on_carcass_landed(self)
+		return
+	rot_t += delta
+	if rot_t > ROT_TIME:
+		_remove_carcass(true)
+
+
+## Kadaver entfernen (abgegeben oder verrottet / versunken)
+func _remove_carcass(sink: bool, delay := 0.0) -> void:
+	world.carcasses.erase(self)
+	god_carcass = false
+	if sink:
+		var tw := create_tween()
+		if delay > 0.0:
+			tw.tween_interval(delay)
+		tw.tween_property(pivot, "position:y", -2.0, 2.5)
+		tw.tween_callback(queue_free)
+	else:
+		queue_free()
+
+
 func _process(delta: float) -> void:
+	if god_carcass:
+		_carcass(delta)
+		return
 	if dead:
 		return
 	if type == "frosch":
