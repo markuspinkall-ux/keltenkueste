@@ -293,6 +293,15 @@ func _drown_anim(delta: float) -> void:
 	speed = 14.0
 	_animate(delta)
 	speed = old
+	if skel and rig_style != "jaeger":
+		# Arme über dem Kopf, verzweifelt rudern und winken
+		var base := 2.2 if rig_style == "haengend" else 0.95
+		var wl := sin(t * 6.3) * 0.45
+		var wr := sin(t * 5.1 + 1.7) * 0.45
+		_rot("LeftArm", Quaternion(Vector3.RIGHT, sin(t * 7.0) * 0.45) * Quaternion(Vector3.BACK, base + wl))
+		_rot("RightArm", Quaternion(Vector3.RIGHT, -sin(t * 6.1) * 0.45) * Quaternion(Vector3.BACK, -base - wr))
+		_rot("LeftForeArm", Quaternion(Vector3.BACK, 0.4 + wl * 0.8))
+		_rot("RightForeArm", Quaternion(Vector3.BACK, -0.4 - wr * 0.8))
 	pivot.rotation.z = sin(t * 5.0) * 0.35
 	pivot.rotation.x = sin(t * 3.7) * 0.25
 	_cry_t -= delta

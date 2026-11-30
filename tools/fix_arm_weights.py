@@ -32,6 +32,9 @@ core=band&(np.abs(P[:,0]-CX)<half*0.75)
 zfront=np.percentile(P[core,2],92)+0.012
 print("Schulterbreite",round(half,3),"Band",round(ylow,3),round(ytop,3),"Rumpf vorn",round(zfront,3))
 geo_arm=band&((np.abs(P[:,0]-CX)>half)|((P[:,2]>zfront)&(np.abs(P[:,0]-CX)>0.05)))
+# Unterhalb von Ellbogen/Händen (Gürtel, Rock) nur, was deutlich seitlich herausragt
+ylim=min(JPOS['LeftForeArm'][1],JPOS['RightForeArm'][1],JPOS['LeftHand'][1],JPOS['RightHand'][1])-0.01
+geo_arm&=~((P[:,1]<ylim)&(np.abs(P[:,0]-CX)<half+0.05))
 # Hängende Arme (Ruhepose Arme unten): weicher Übergang je nach Abstand zur Knochenkette
 dv=la-JPOS['LeftHand']
 soft=None
@@ -42,9 +45,9 @@ if abs(dv[1])>2*abs(dv[0]):
     for sd in ['Left','Right']:
         A,Fo,Hd=JPOS[sd+'Arm'],JPOS[sd+'ForeArm'],JPOS[sd+'Hand']
         # Hand: größerer Radius (Hände liegen oft vor der Knochenlinie)
-        segs+= [segd(P,A,Fo),segd(P,Fo,Hd),segd(P,Hd,Hd+(Hd-Fo)/np.linalg.norm(Hd-Fo)*0.09)*0.65]
+        segs+= [segd(P,A,Fo),segd(P,Fo,Hd),segd(P,Hd,Hd+(Hd-Fo)/np.linalg.norm(Hd-Fo)*0.09)*0.8]
     dd=np.minimum.reduce(segs)
-    soft=np.clip((0.062-dd)/(0.062-0.038),0,1)
+    soft=np.clip((0.05-dd)/(0.05-0.032),0,1)
     soft=soft*soft*(3-2*soft)
     geo_arm=soft>0.5
     print("hängende Arme (weicher Übergang)")

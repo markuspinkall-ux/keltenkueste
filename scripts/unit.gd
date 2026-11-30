@@ -66,6 +66,8 @@ var bow_sound: AudioStreamPlayer3D
 var skel: Skeleton3D
 var look_model := ""     # eigenes Modell für diesen Bewohner (jede Figur gibt es nur einmal)
 var look_height := 0.0
+var arm_lower := 0.85         # Standard-Rig: Oberarme so weit an den Körper senken
+var fore_bend := 1.0          # Standard-Rig: Unterarme so weit nach unten beugen
 var rig_style := ""       # "jaeger" (Ruhepose Bogen gespannt) oder "standard" (Arme seitlich)
 var bones := {}
 var aim_amt := 0.0
@@ -727,16 +729,24 @@ func _animate_skeleton(delta: float) -> void:
 	# Arme: Ruhepose des Modells = Bogen gespannt. Entspannt: Bogenarm bleibt (Bogen
 	# hängt senkrecht neben dem Körper), die Pfeilhand wird gesenkt.
 	if rig_style == "haengend":
-		pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25
+		# Arme hängen schon: nur gegengleich zu den Beinen pendeln
+		var hs := sin(p) * 0.3 * w
+		_rot("LeftArm", Quaternion(Vector3.RIGHT, hs - bend_amt * 0.5))
+		_rot("RightArm", Quaternion(Vector3.RIGHT, -hs - bend_amt * 0.5))
+		_rot("LeftForeArm", Quaternion(Vector3.RIGHT, (0.12 + maxf(0.0, -sin(p)) * 0.25) * w))
+		_rot("RightForeArm", Quaternion(Vector3.RIGHT, (0.12 + maxf(0.0, sin(p)) * 0.25) * w))
 		_rot("Spine", Quaternion(Vector3.UP, sin(p) * 0.06 * w))
+		pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25
 		return
 	if rig_style != "jaeger":
 		# Standard-Ruhepose: Arme seitlich/vorn -> entspannt senken, beim Gehen pendeln
-		var sw := sin(p) * 0.22 * w
-		_rot("LeftArm", Quaternion(Vector3.RIGHT, -sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, -0.6))
-		_rot("RightArm", Quaternion(Vector3.RIGHT, sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, 0.6))
-		_rot("LeftForeArm", Quaternion(Vector3.BACK, -0.35))
-		_rot("RightForeArm", Quaternion(Vector3.BACK, 0.35))
+		# Unterarme zeigen in der Ruhepose nach vorn -> nach unten hängen lassen,
+		# Oberarme an den Körper und gegengleich zu den Beinen pendeln
+		var sw := sin(p) * 0.4 * w
+		_rot("LeftArm", Quaternion(Vector3.RIGHT, sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, -arm_lower))
+		_rot("RightArm", Quaternion(Vector3.RIGHT, -sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, arm_lower))
+		_rot("LeftForeArm", Quaternion(Vector3.RIGHT, fore_bend + maxf(0.0, -sin(p)) * 0.3 * w))
+		_rot("RightForeArm", Quaternion(Vector3.RIGHT, fore_bend + maxf(0.0, sin(p)) * 0.3 * w))
 		pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25
 		return
 	var relax := 1.0 - aim_amt

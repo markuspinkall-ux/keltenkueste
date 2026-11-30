@@ -115,7 +115,7 @@ const MODEL_PATHS := [
 	"res://assets/models/units/krieger.glb", "res://assets/models/units/jaeger.glb", "res://assets/models/village/hof3.glb",
 	"res://assets/models/village/haus.glb", "res://assets/models/village/hof4.glb", "res://assets/models/village/hof1.glb",
 	"res://assets/models/village/hof2.glb", "res://assets/models/village/brunnen.glb", "res://assets/models/village/statue.glb",
-	"res://assets/models/units/frau.glb", "res://assets/models/units/frau2.glb", "res://assets/models/units/frau3.glb", "res://assets/models/units/kind.glb",
+	"res://assets/models/units/frau.glb", "res://assets/models/units/frau2.glb", "res://assets/models/units/frau3.glb", "res://assets/models/units/kind.glb", "res://assets/models/units/mann1.glb", "res://assets/models/units/bruder.glb", "res://assets/models/units/kind2.glb",
 	"res://assets/models/buildings/saegewerk.glb",
 	"res://assets/models/buildings/holzlager.glb", "res://assets/models/buildings/schmiede.glb",
 	"res://assets/models/nature/goldmine.glb", "res://assets/models/nature/baeume.glb",

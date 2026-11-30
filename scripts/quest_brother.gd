@@ -75,6 +75,7 @@ func start() -> void:
 	await world.cine_to(sea_pos, 20.0, 2.6)
 	await _say(BROTHER_NAME, "Hilfe! Hilfe! Ich … kann nicht … schwimmen!")
 	await _say(giver.villager_name, "Da draußen ist er! Bitte, hol ihn aus dem Wasser und bring ihn zu mir!")
+	await world.cine_back()
 	world.end_cutscene()
 	set_gold([brother])
 	Game.notify("Rette %s! Er hält sich nur noch %d Sekunden über Wasser." % [BROTHER_NAME, int(DROWN_TIME)])
@@ -96,7 +97,7 @@ func _find_sea_spot() -> Vector3:
 	var best := c + Vector3(180, 0, 0)
 	for k in 72:
 		var a := TAU * k / 72.0 + 0.3
-		for r in range(140, 230, 4):
+		for r in range(150, 340, 4):
 			var x := c.x + cos(a) * r
 			var z := c.z + sin(a) * r
 			var h: float = world.terrain.height_at(x, z)

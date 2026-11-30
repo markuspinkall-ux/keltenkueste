@@ -3,8 +3,8 @@ extends Node3D
 ## Prozedurale keltische Inselwelt: eine große Startinsel mit dem Dorf und
 ## mehrere kleinere Inseln, getrennt durch Meer.
 
-const SIZE := 640.0
-const N := 400
+const SIZE := 1000.0
+const N := 560
 const CELL := SIZE / N
 const HALF := SIZE * 0.5
 const SEA := 0.0
@@ -31,12 +31,23 @@ var _mine_h: Array = []
 
 # Inseln: [Mitte x, Mitte z, Radius, Hügelhöhe]. Index 0 = Startinsel mit dem Dorf.
 const ISLANDS := [
-	[0.0, 8.0, 155.0, 17.0],
-	[-232.0, -222.0, 62.0, 20.0],
-	[236.0, -212.0, 58.0, 13.0],
-	[-222.0, 232.0, 68.0, 18.0],
-	[240.0, 236.0, 52.0, 11.0],
+	[0.0, -40.0, 262.0, 17.0],
+	[-362.0, -360.0, 86.0, 20.0],
+	[366.0, -354.0, 82.0, 13.0],
+	[-358.0, 364.0, 88.0, 18.0],
+	[368.0, 368.0, 78.0, 11.0],
 ]
+
+# Bestiarium: Talkessel im Norden der Startinsel, ringsum ein Gebirge mit nur einem
+# Zugang, den ein riesiges Tor versperrt. Hier erhält der Spieler später seine Bestie.
+const VALLEY := Vector2(0.0, -178.0)
+const VALLEY_R := 56.0          # Talboden
+const RIDGE_R := 80.0           # Kammlinie
+const RIDGE_W := 13.0
+const RIDGE_H := 46.0
+const VALLEY_H := 7.0
+const GATE_HALF := 9.0          # halbe Breite der Schlucht zum Tor
+var gate_pos := Vector3.ZERO    # Mitte des Tores (Durchgang zeigt nach Süden zum Dorf)
 
 
 func generate(seed_val: int) -> void:
@@ -57,9 +68,10 @@ func generate(seed_val: int) -> void:
 	n_forest.fractal_octaves = 3
 
 	start_pos = Vector3(0.0, start_h, 12.0)
+	gate_pos = Vector3(VALLEY.x, VALLEY_H, VALLEY.y + RIDGE_R)
 	# Goldmine auf der Startinsel + eine auf Insel 2; Steinkreis auf Insel 4
-	mine_spots = [Vector2(-78.0, -62.0), Vector2(236.0, -220.0)]
-	circle_spot = Vector2(-222.0, 232.0)
+	mine_spots = [Vector2(-130.0, -20.0), Vector2(366.0, -360.0)]
+	circle_spot = Vector2(-358.0, 364.0)
 	_mine_h = []
 	for m in mine_spots:
 		# Plateau etwas über dem höchsten Punkt der Umgebung
@@ -104,6 +116,37 @@ func _height_fn(x: float, z: float) -> float:
 	# Siedlungsplatz einebnen
 	var ds := Vector2(x, z).distance_to(Vector2(start_pos.x, start_pos.z))
 	h = lerpf(h, start_h + n_detail.get_noise_2d(x, z) * 0.15, 1.0 - smoothstep(44.0, 62.0, ds))
+	return _mountains(x, z, h)
+
+
+## Ringgebirge um den Talkessel; im Süden eine schmale Schlucht zum Tor.
+func _mountains(x: float, z: float, h: float) -> float:
+	var q := Vector2(x, z) - VALLEY
+	var dv := q.length()
+	if dv > RIDGE_R + RIDGE_W * 2.6:
+		return h
+	var rn := n_ridge.get_noise_2d(x * 2.0, z * 2.0)
+	var dn := n_detail.get_noise_2d(x, z)
+	# Kamm: steiler Grat, zerklüftet
+	var t := (dv - RIDGE_R) / RIDGE_W
+	var bump := exp(-t * t * 1.5)
+	# einzelne Gipfel entlang des Kamms
+	var ang := atan2(q.y, q.x)
+	var peaks := 0.5 + 0.5 * sin(ang * 9.0 + rn * 2.5) * sin(ang * 4.0 + 1.3)
+	var peak := RIDGE_H * (0.62 + 0.3 * peaks + 0.2 * (1.0 - absf(rn))) + dn * 5.0
+	var m := bump * peak
+	# Schlucht im Süden (Richtung Dorf): dort fällt der Kamm bis auf Talhöhe ab
+	if q.y > 0.0:
+		var gap := smoothstep(GATE_HALF, GATE_HALF + 10.0, absf(q.x))
+		m = lerpf(VALLEY_H - h, m, gap)
+	h = maxf(h, h + m)
+	# Talboden eben
+	var floor_w := 1.0 - smoothstep(VALLEY_R - 6.0, VALLEY_R + 6.0, dv)
+	h = lerpf(h, VALLEY_H + dn * 0.4, floor_w)
+	# Schluchtboden eben bis zum Tor hinaus
+	if q.y > 0.0 and absf(q.x) < GATE_HALF + 4.0 and dv < RIDGE_R + RIDGE_W * 2.2:
+		var gw := 1.0 - smoothstep(GATE_HALF - 1.0, GATE_HALF + 4.0, absf(q.x))
+		h = lerpf(h, VALLEY_H + dn * 0.3, gw)
 	return h
 
 
@@ -119,7 +162,9 @@ func _base_height(x: float, z: float) -> float:
 		var inner := smoothstep(0.85, 0.3, dn)
 		var land := 1.4 + detail * 0.3 + (pow(hills, 1.5) * float(isl[3]) + pow(ridge, 7.0) * 8.0) * inner
 		h = maxf(h, lerpf(sea_floor, land, mask))
-	return h
+	# Kartenrand ist immer Meer (sonst zieht der Randstreifen Land bis zum Horizont)
+	var edge := smoothstep(HALF - 70.0, HALF - 15.0, maxf(absf(x), absf(z)))
+	return lerpf(h, sea_floor, edge)
 
 
 func forest_value(x: float, z: float) -> float:

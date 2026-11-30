@@ -18,7 +18,7 @@ const VILLAGE := [
 	["schmiede", 0, -29], ["holzlager", -33, -26], ["saegewerk", -36, 26], ["bauernhof", 36, 27],
 ]
 const ROLES := ["holzfaeller", "holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "jaeger", "jaeger",
-	"bauer", "bauer", "bauer", "krieger", "krieger", "kind"]
+	"bauer", "bauer", "bauer", "krieger", "krieger", "kind", "kind"]
 
 var terrain: Terrain
 var rig: CameraRig
@@ -84,7 +84,7 @@ func _ready() -> void:
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	rig.terrain = terrain
-	rig.bounds = 290.0
+	rig.bounds = Terrain.HALF - 20.0
 	rig.edge_scroll = false
 	add_child(rig)
 	rig.center_on(terrain.start_pos + Vector3(0, 0, 8))
@@ -171,6 +171,90 @@ func _spawn_village() -> void:
 		b.ground_h = p.y
 	_spawn_campfire(c + Vector3(0, 0, 14))
 	_spawn_plaza(c)
+	_spawn_gate()
+
+
+## Das große Tor in der Schlucht zum Talkessel (Bestiarium). Vorerst verschlossen.
+func _spawn_gate() -> void:
+	var gp: Vector3 = terrain.gate_pos
+	gp.y = terrain.height_at(gp.x, gp.z)
+	var root := Node3D.new()
+	root.name = "GrossesTor"
+	root.position = gp
+	add_child(root)
+	var stone := StandardMaterial3D.new()
+	var sn := NoiseTexture2D.new()
+	var fn := FastNoiseLite.new()
+	fn.frequency = 0.08
+	sn.noise = fn
+	sn.seamless = true
+	stone.albedo_texture = sn
+	stone.albedo_color = Color(0.62, 0.6, 0.56)
+	stone.uv1_triplanar = true
+	stone.uv1_scale = Vector3(0.35, 0.35, 0.35)
+	stone.roughness = 0.95
+	var wood := StandardMaterial3D.new()
+	var wn := NoiseTexture2D.new()
+	var wfn := FastNoiseLite.new()
+	wfn.frequency = 0.02
+	wn.noise = wfn
+	wn.seamless = true
+	wood.albedo_texture = wn
+	wood.albedo_color = Color(0.42, 0.27, 0.15)
+	wood.uv1_triplanar = true
+	wood.uv1_scale = Vector3(0.05, 0.6, 0.05)
+	wood.roughness = 0.85
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color(0.16, 0.16, 0.17)
+	iron.metallic = 0.8
+	iron.roughness = 0.45
+	var half: float = Terrain.GATE_HALF
+	var H := 22.0
+	var box := func(size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = pos
+		root.add_child(mi)
+		return mi
+	# Türme links und rechts, mit Zinnen
+	for sgn in [-1.0, 1.0]:
+		var tx: float = sgn * (half + 3.0)
+		box.call(Vector3(7.5, H + 6.0, 8.0), Vector3(tx, (H + 6.0) * 0.5 - 2.0, 0), stone)
+		for k in 3:
+			box.call(Vector3(1.8, 2.2, 8.4), Vector3(tx - 2.6 + k * 2.6, H + 5.1, 0), stone)
+	# Torbogen (Sturz) und Wehrgang darüber
+	box.call(Vector3(half * 2.0 + 2.0, 5.0, 7.0), Vector3(0, H + 1.5, 0), stone)
+	for k in 6:
+		box.call(Vector3(1.6, 2.0, 7.4), Vector3(-half + 1.0 + k * (half * 2.0 - 2.0) / 5.0, H + 5.0, 0), stone)
+	# Zwei riesige Torflügel aus Holz mit Eisenbändern und Ringen
+	for sgn in [-1.0, 1.0]:
+		var wx: float = sgn * half * 0.5
+		box.call(Vector3(half - 0.15, H - 1.0, 1.2), Vector3(wx, (H - 1.0) * 0.5, 0.6), wood)
+		for b in 4:
+			box.call(Vector3(half - 0.3, 0.7, 1.45), Vector3(wx, 2.5 + b * 5.0, 0.6), iron)
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.75
+		tm.outer_radius = 1.1
+		ring.mesh = tm
+		ring.material_override = iron
+		ring.rotation.x = PI * 0.5
+		ring.position = Vector3(sgn * 1.6, 8.5, 1.45)
+		root.add_child(ring)
+	# Mittelleiste über dem Spalt
+	box.call(Vector3(0.6, H - 1.0, 1.6), Vector3(0, (H - 1.0) * 0.5, 0.7), iron)
+	# Feuerschalen vor dem Tor
+	for sgn in [-1.0, 1.0]:
+		box.call(Vector3(1.6, 3.0, 1.6), Vector3(sgn * (half + 3.0), 1.5, 6.5), stone)
+	var blk := Node3D.new()
+	blk.position = gp + Vector3(0, 0, 0.5)
+	blk.set_meta("radius", half + 2.0)
+	add_child(blk)
+	blockers.append(blk)
+	decorations.append(root)
 
 
 ## Dorfmitte: Statue der Göttin auf einem Steinsockel und der Dorfbrunnen.
@@ -298,7 +382,9 @@ func _spawn_villagers() -> void:
 		var dir := Vector3(sin(home.rotation.y), 0, cos(home.rotation.y))
 		var p: Vector3 = home.global_position + dir * (home.radius + 2.0) + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
 		p.y = terrain.height_at(p.x, p.z)
-		var nm: String = "Fionn" if ROLES[i] == "kind" else NAMES[i % NAMES.size()]
+		var nm: String = NAMES[i % NAMES.size()]
+		if ROLES[i] == "kind":
+			nm = "Fionn" if i == ROLES.find("kind") else "Bran"
 		spawn_villager(ROLES[i], p, home, nm)
 
 
@@ -308,6 +394,10 @@ const VILLAGER_LOOKS := {
 	"Eithne": ["res://assets/models/units/frau.glb", 2.4, true],
 	"Aine": ["res://assets/models/units/frau2.glb", 2.4, true],
 	"Niamh": ["res://assets/models/units/frau3.glb", 2.4, true],
+	"Cormac": ["res://assets/models/units/mann1.glb", 2.5, false],
+	"Aodh": ["res://assets/models/units/bruder.glb", 2.5, false],   # ertrinkender Bruder (Auftrag 1)
+	"Fionn": ["res://assets/models/units/kind.glb", 1.45, false],
+	"Bran": ["res://assets/models/units/kind2.glb", 1.5, false, 1.2, 0.25],
 }
 
 
@@ -318,6 +408,9 @@ func spawn_villager(role: String, pos: Vector3, home: Node3D, nm: String) -> Vil
 		v.look_model = VILLAGER_LOOKS[nm][0]
 		v.look_height = VILLAGER_LOOKS[nm][1]
 		v.female = VILLAGER_LOOKS[nm][2]
+		if VILLAGER_LOOKS[nm].size() > 4:
+			v.arm_lower = VILLAGER_LOOKS[nm][3]
+			v.fore_bend = VILLAGER_LOOKS[nm][4]
 	add_child(v)
 	v.setup_villager(self, role, pos, home, nm)
 	units.append(v)
@@ -390,13 +483,13 @@ func _spawn_fish() -> void:
 	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
 	var pts: Array = []
 	var tries := 0
-	while pts.size() < 16 and tries < 6000:
+	while pts.size() < 26 and tries < 12000:
 		tries += 1
-		var x := rng.randf_range(-300.0, 300.0)
-		var z := rng.randf_range(-300.0, 300.0)
+		var x := rng.randf_range(-Terrain.HALF, Terrain.HALF)
+		var z := rng.randf_range(-Terrain.HALF, Terrain.HALF)
 		if pts.size() < 9:
 			var a := rng.randf() * TAU
-			var r := rng.randf_range(160.0, 210.0)
+			var r := rng.randf_range(190.0, 300.0)
 			x = start2.x + cos(a) * r
 			z = start2.y + sin(a) * r
 		var h := terrain.height_at(x, z)
@@ -433,10 +526,10 @@ func _spawn_animals() -> void:
 	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
 	var herds := 0
 	var tries := 0
-	while herds < 9 and tries < 5000:
+	while herds < 16 and tries < 9000:
 		tries += 1
-		var x := rng.randf_range(-295.0, 295.0)
-		var z := rng.randf_range(-295.0, 295.0)
+		var x := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
+		var z := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
 		if not _land_ok(x, z, 3.0, 18.0, 0.25):
 			continue
 		var d := Vector2(x, z).distance_to(start2)
@@ -511,7 +604,11 @@ func on_carcass_landed(a: Node3D) -> void:
 	a._remove_carcass(false)
 
 
+var _cam_before: Array = []
+
+
 func begin_cutscene() -> void:
+	_cam_before = [rig.focus, rig.target_dist]
 	cutscene = true
 	rig.locked = true
 	if hand:
@@ -530,6 +627,19 @@ func end_cutscene() -> void:
 		hand.set_process(true)
 		hand.visible = true
 	hud.set_cinematic(false)
+
+
+## Kamera fährt zurück an die Stelle, an der sie vor der Filmszene stand
+## (das Ziel wurde gezeigt – suchen muss der Spieler selbst).
+func cine_back(dur := 2.0) -> void:
+	if _cam_before.is_empty():
+		return
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(rig, "focus", _cam_before[0], dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(rig, "target_dist", _cam_before[1], dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(rig, "dist", _cam_before[1], dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tw.finished
 
 
 ## Kamerafahrt zu einem Punkt; wartet, bis die Fahrt beendet ist.
@@ -568,6 +678,8 @@ func _quest_test(mode: String) -> void:
 	quest.auto_advance = 0.3
 	quest._snap_i = 1
 	await quest.start()
+	await get_tree().create_timer(0.8).timeout
+	await Game.snap(dir + "/07_kamera_zurueck.png")
 	# Nach der Filmszene: goldene Markierung + Zeitlimit
 	rig.center_on(quest.brother.global_position)
 	rig.target_dist = 30.0
@@ -811,8 +923,8 @@ func _process(delta: float) -> void:
 				deer += 1
 		if deer < 16:
 			for _i in 20:
-				var x := rng.randf_range(-295.0, 295.0)
-				var z := rng.randf_range(-295.0, 295.0)
+				var x := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
+				var z := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
 				if _land_ok(x, z, 3.0, 18.0, 0.25) and Vector2(x, z).distance_to(Vector2(terrain.start_pos.x, terrain.start_pos.z)) > 60.0:
 					_spawn_deer(Vector3(x, 0, z))
 					break
@@ -972,10 +1084,10 @@ func _spawn_stones() -> void:
 	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
 	var placed := 0
 	var tries := 0
-	while placed < 60 and tries < 8000:
+	while placed < 110 and tries < 14000:
 		tries += 1
-		var x := rng.randf_range(-298.0, 298.0)
-		var z := rng.randf_range(-298.0, 298.0)
+		var x := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
+		var z := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
 		if placed < 16:
 			# einige Steine rund ums Dorf, damit der Gott gleich etwas zum Werfen hat
 			var a := rng.randf() * TAU
@@ -1365,6 +1477,10 @@ func _setup_water() -> void:
 func _land_ok(x: float, z: float, hmin: float, hmax: float, smax: float) -> bool:
 	if not terrain.in_bounds(x, z, 22.0):
 		return false
+	# Weg durch die Schlucht zum Tor freihalten
+	var g: Vector3 = terrain.gate_pos
+	if absf(x - g.x) < Terrain.GATE_HALF + 7.0 and z > g.z - 6.0 and z < g.z + 60.0:
+		return false
 	var h := terrain.height_at(x, z)
 	return h >= hmin and h <= hmax and terrain.slope_at(x, z) <= smax
 
@@ -1400,10 +1516,10 @@ func _spawn_nature() -> void:
 
 	# --- Bäume (Holz)
 	var tries := 0
-	while tree_pts.size() < 460 and tries < 28000:
+	while tree_pts.size() < 950 and tries < 60000:
 		tries += 1
-		var x := rng.randf_range(-298.0, 298.0)
-		var z := rng.randf_range(-298.0, 298.0)
+		var x := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
+		var z := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
 		var p2 := Vector2(x, z)
 		if not _land_ok(x, z, 2.6, 23.0, 0.3):
 			continue
@@ -1438,10 +1554,10 @@ func _spawn_nature() -> void:
 	# --- Felsbrocken
 	var rock_pts: Array = []
 	tries = 0
-	while rock_pts.size() < 80 and tries < 6000:
+	while rock_pts.size() < 170 and tries < 14000:
 		tries += 1
-		var x := rng.randf_range(-298.0, 298.0)
-		var z := rng.randf_range(-298.0, 298.0)
+		var x := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
+		var z := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
 		var p2 := Vector2(x, z)
 		var h := terrain.height_at(x, z)
 		if not terrain.in_bounds(x, z, 22.0) or h < 0.6:
@@ -1483,8 +1599,8 @@ func _spawn_nature() -> void:
 	tries = 0
 	while stream_pts.size() < 6 and tries < 4000:
 		tries += 1
-		var x := rng.randf_range(-295.0, 295.0)
-		var z := rng.randf_range(-295.0, 295.0)
+		var x := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
+		var z := rng.randf_range(-Terrain.HALF + 5.0, Terrain.HALF - 5.0)
 		var p2 := Vector2(x, z)
 		if not _land_ok(x, z, 2.4, 9.0, 0.12) or p2.distance_to(start2) < 60.0:
 			continue
@@ -1580,8 +1696,8 @@ func _spawn_grass(tree_pts: Array) -> void:
 	var tries := 0
 	while xforms.size() < 26000 and tries < 120000:
 		tries += 1
-		var x := rng.randf_range(-298.0, 298.0)
-		var z := rng.randf_range(-298.0, 298.0)
+		var x := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
+		var z := rng.randf_range(-Terrain.HALF + 2.0, Terrain.HALF - 2.0)
 		var h := terrain.height_at(x, z)
 		if h < 2.3 or h > 20.0 or terrain.slope_at(x, z) > 0.22 or not terrain.in_bounds(x, z, 22.0):
 			continue

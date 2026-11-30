@@ -145,7 +145,7 @@ func start() -> void:
 	await world.cine_to(herd_pos, 24.0, 2.6)
 	await _say(giver.villager_name, "Dort drüben auf der Lichtung grasen sie. Ein einziger Griff deiner Hand genügt …")
 	await _say(giver.villager_name, "Bring sie hierher, vor meine Hütte. Meine Familie wird es dir nie vergessen.")
-	await world.cine_to(giver.global_position, 22.0, 1.6)
+	await world.cine_back()
 	_release_son()
 	world.end_cutscene()
 	_retarget_t = 0.0
