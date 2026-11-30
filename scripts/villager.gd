@@ -7,6 +7,10 @@ extends Unit
 
 enum V { NORMAL, HELD, FLYING, STUNNED, SLEEPING, DEAD, DROWNING }
 
+const ROLE_NAMES_F := {
+	"holzfaeller": "Holzfällerin", "goldgraeber": "Goldgräberin", "jaeger": "Jägerin",
+	"krieger": "Wächterin", "bauer": "Bäuerin",
+}
 const ROLE_NAMES := {
 	"holzfaeller": "Holzfäller", "goldgraeber": "Goldgräber", "jaeger": "Jäger",
 	"krieger": "Wächter", "bauer": "Bauer",
@@ -33,7 +37,8 @@ var quest_role := ""          # z. B. "bruder" – Auftragsfigur
 var corpse_carryable := false # Leichnam darf von der Hand getragen werden
 var _cry_t := 0.0
 var was_dead := false
-var limp := false             # verstauchtes Bein: humpelt langsam
+var limp := false
+var female := false             # verstauchtes Bein: humpelt langsam
 
 
 func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm: String) -> void:
@@ -41,7 +46,10 @@ func setup_villager(w: Node, r: String, pos: Vector3, home_building: Node3D, nm:
 	role = r
 	villager_name = nm
 	home = home_building
-	display_name = "%s (%s)" % [nm, ROLE_NAMES.get(r, r)]
+	var rn: String = ROLE_NAMES.get(r, r)
+	if female:
+		rn = ROLE_NAMES_F.get(r, rn)
+	display_name = "%s (%s)" % [nm, rn]
 	can_swim = true
 	personal_offset = randf_range(-0.4, 0.4)
 	base_speed = speed

@@ -64,6 +64,9 @@ var _last_t := 0.0
 var chop_sound: AudioStreamPlayer3D
 var bow_sound: AudioStreamPlayer3D
 var skel: Skeleton3D
+var look_model := ""     # eigenes Modell für diesen Bewohner (jede Figur gibt es nur einmal)
+var look_height := 0.0
+var rig_style := ""       # "jaeger" (Ruhepose Bogen gespannt) oder "standard" (Arme seitlich)
 var bones := {}
 var aim_amt := 0.0
 var bend_amt := 0.0
@@ -90,8 +93,11 @@ func setup(w: Node, t: String, pos: Vector3) -> void:
 	pivot = Node3D.new()
 	pivot.name = "Pivot"
 	add_child(pivot)
-	model = Game.make_model(def.model, "y", def.height, def.yaw)
+	var mpath: String = look_model if look_model != "" else def.model
+	var mh: float = look_height if look_height > 0.0 else def.height
+	model = Game.make_model(mpath, "y", mh, def.yaw)
 	pivot.add_child(model)
+	rig_style = "jaeger" if mpath.contains("jaeger") else "standard"
 	anim_player = _find_anim(model)
 	skel = _find_skel(model)
 	if skel:
@@ -712,6 +718,15 @@ func _animate_skeleton(delta: float) -> void:
 	_rot("Head", Quaternion(Vector3.RIGHT, bend_amt * 0.3))
 	# Arme: Ruhepose des Modells = Bogen gespannt. Entspannt: Bogenarm bleibt (Bogen
 	# hängt senkrecht neben dem Körper), die Pfeilhand wird gesenkt.
+	if rig_style != "jaeger":
+		# Standard-Ruhepose: Arme seitlich/vorn -> entspannt senken, beim Gehen pendeln
+		var sw := sin(p) * 0.22 * w
+		_rot("LeftArm", Quaternion(Vector3.RIGHT, -sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, -0.6))
+		_rot("RightArm", Quaternion(Vector3.RIGHT, sw - bend_amt * 0.5) * Quaternion(Vector3.BACK, 0.6))
+		_rot("LeftForeArm", Quaternion(Vector3.BACK, -0.35))
+		_rot("RightForeArm", Quaternion(Vector3.BACK, 0.35))
+		pivot.position.y = absf(cos(p)) * 0.05 * w - bend_amt * 0.25
+		return
 	var relax := 1.0 - aim_amt
 	var arm_swing := sin(p) * 0.18 * w * relax
 	_rot("RightArm", Quaternion(Vector3.RIGHT, arm_swing - bend_amt * 0.5))

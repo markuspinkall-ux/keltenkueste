@@ -118,6 +118,9 @@ func _ready() -> void:
 		rig.target_dist = float(c[2])
 		rig.yaw = deg_to_rad(float(c[3]))
 		rig.focus.y = terrain.height_at(float(c[0]), float(c[1]))
+	var f_arg := Game.user_arg("--follow=")
+	if f_arg != "":
+		_follow_test(f_arg)
 	var m_arg := Game.user_arg("--mouse=")
 	if m_arg != "":
 		var mm := m_arg.split(";")
@@ -298,9 +301,21 @@ func _spawn_villagers() -> void:
 		spawn_villager(ROLES[i], p, home, NAMES[i % NAMES.size()])
 
 
+## Eigene Figuren: jeder Bewohner mit eigenem Modell existiert nur einmal.
+## Name -> [Modell, Größe, weiblich]
+const VILLAGER_LOOKS := {
+	"Eithne": ["res://assets/models/units/frau.glb", 2.4, true],
+	"Aine": ["res://assets/models/units/frau2.glb", 2.4, true],
+}
+
+
 func spawn_villager(role: String, pos: Vector3, home: Node3D, nm: String) -> Villager:
 	var v := Villager.new()
 	v.name = nm
+	if VILLAGER_LOOKS.has(nm):
+		v.look_model = VILLAGER_LOOKS[nm][0]
+		v.look_height = VILLAGER_LOOKS[nm][1]
+		v.female = VILLAGER_LOOKS[nm][2]
 	add_child(v)
 	v.setup_villager(self, role, pos, home, nm)
 	units.append(v)
@@ -581,6 +596,18 @@ func _quest_test(mode: String) -> void:
 	await Game.snap(dir + "/20_danach.png")
 	print("QUESTTEST fertig: glaube=", Game.faith, " gesinnung=", Game.alignment)
 	get_tree().quit()
+
+
+## Test: Kamera folgt einem Bewohner (--follow=Name)
+func _follow_test(nm: String) -> void:
+	await get_tree().process_frame
+	for i in 4000:
+		for u in units:
+			if u.villager_name == nm:
+				rig.center_on(u.global_position)
+				rig.target_dist = 14.0
+				rig.dist = 14.0
+		await get_tree().process_frame
 
 
 ## Test: Ertrinkenden aus der Ferne, leicht daneben und mit Fischen in der Hand greifen.
