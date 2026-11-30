@@ -484,7 +484,9 @@ Deine Hand:  Klick auf Dorfbewohner oder Stein – aufheben
              Freies Land greifen und ziehen – Ansicht verschieben
 
 Kamera:      W A S D / Pfeiltasten – bewegen     Mausrad – zoomen
-             Q / E oder mittlere Maustaste – drehen     H – zum Dorf
+             Q / E – drehen     R / F – kippen     Pos1 – Standardwinkel
+             Mittlere Maustaste halten und ziehen – frei drehen und kippen
+             H – zum Dorf
 
 Gaben:       Rechte Taste halten und über Wald oder Fischschwarm streichen –
              Holz bzw. Fische aufnehmen (höchstens 100 Holz oder 60 Fische)

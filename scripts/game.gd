@@ -477,6 +477,8 @@ func _setup_input() -> void:
 		"cam_down": [KEY_S, KEY_DOWN],
 		"cam_rot_left": [KEY_Q],
 		"cam_rot_right": [KEY_E],
+		"cam_tilt_up": [KEY_R, KEY_PAGEUP],
+		"cam_tilt_down": [KEY_F, KEY_PAGEDOWN],
 	}
 	for action in map:
 		if not InputMap.has_action(action):

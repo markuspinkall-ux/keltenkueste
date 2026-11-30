@@ -1,7 +1,7 @@
 class_name CameraRig
 extends Node3D
-## RTS-Kamera: WASD/Pfeiltasten/Bildschirmrand verschieben, Mausrad zoomen,
-## Q/E oder mittlere Maustaste drehen.
+## Kamera: WASD/Pfeiltasten/Bildschirmrand verschieben, Mausrad zoomen,
+## Q/E drehen, R/F (Bild auf/ab) kippen, mittlere Maustaste ziehen = frei drehen und kippen.
 
 var cam: Camera3D
 var terrain: Terrain
@@ -15,9 +15,13 @@ var _rotating := false
 var _mouse_seen := false
 var locked := false          # während Filmszenen keine Spielersteuerung
 var _lift := 0.0
+var pitch_deg := -1.0         # < 0: automatisch nach Zoomstufe; sonst vom Spieler gewählt
+var hidden_zones: Array = []  # [Mitte (Vector2), Radius, Höhe]: Kamera bleibt draußen bzw. darüber
 
-const MIN_DIST := 14.0
-const MAX_DIST := 120.0
+const MIN_DIST := 10.0
+const MAX_DIST := 240.0
+const MIN_PITCH := 6.0
+const MAX_PITCH := 89.0
 
 
 func _ready() -> void:
@@ -55,16 +59,26 @@ func _process(delta: float) -> void:
 
 	var rot := 0.0 if locked else Input.get_axis("cam_rot_left", "cam_rot_right")
 	yaw += rot * 1.6 * delta
+	var tilt := 0.0 if locked else Input.get_axis("cam_tilt_down", "cam_tilt_up")
+	if tilt != 0.0:
+		pitch_deg = clampf(_current_pitch() + tilt * 55.0 * delta, MIN_PITCH, MAX_PITCH)
 
 	focus.x = clampf(focus.x, -bounds, bounds)
 	focus.z = clampf(focus.z, -bounds, bounds)
+	# Verborgene Gebiete (Bestiarium): Blickpunkt bleibt außerhalb
+	for zn in hidden_zones:
+		var c2: Vector2 = zn[0]
+		var d2 := Vector2(focus.x, focus.z) - c2
+		if d2.length() < zn[1]:
+			var nd := c2 + d2.normalized() * float(zn[1]) if d2.length() > 0.01 else c2 + Vector2(0, float(zn[1]))
+			focus.x = nd.x
+			focus.z = nd.y
 	if terrain:
 		var gh := maxf(terrain.height_at(focus.x, focus.z), 0.0)
 		focus.y = lerpf(focus.y, gh, clampf(4.0 * delta, 0.0, 1.0))
 
 	dist = lerpf(dist, target_dist, clampf(8.0 * delta, 0.0, 1.0))
-	var t := inverse_lerp(MIN_DIST, MAX_DIST, dist)
-	var pitch := deg_to_rad(lerpf(38.0, 62.0, t))
+	var pitch := deg_to_rad(_current_pitch())
 	var offset := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	var cp := focus + offset
 	if terrain:
@@ -78,8 +92,20 @@ func _process(delta: float) -> void:
 				lift = maxf(lift, need / (1.0 - k))
 		_lift = lerpf(_lift, lift, clampf(6.0 * delta, 0.0, 1.0))
 		cp.y += _lift
+	# Über verborgenen Gebieten nie unter die Wolkendecke
+	for zn in hidden_zones:
+		var c2: Vector2 = zn[0]
+		if Vector2(cp.x, cp.z).distance_to(c2) < float(zn[1]) + 10.0:
+			cp.y = maxf(cp.y, float(zn[2]) + 8.0)
 	cam.global_position = cp
 	cam.look_at(focus + Vector3.UP * 1.0, Vector3.UP)
+
+
+func _current_pitch() -> float:
+	if pitch_deg >= 0.0:
+		return pitch_deg
+	var t := clampf(inverse_lerp(14.0, 120.0, dist), 0.0, 1.0)
+	return lerpf(38.0, 62.0, t)
 
 
 func _input(event: InputEvent) -> void:
@@ -99,4 +125,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_rotating = mb.pressed
 	elif event is InputEventMouseMotion and _rotating:
-		yaw -= (event as InputEventMouseMotion).relative.x * 0.006
+		var rel := (event as InputEventMouseMotion).relative
+		yaw -= rel.x * 0.006
+		pitch_deg = clampf(_current_pitch() + rel.y * 0.25, MIN_PITCH, MAX_PITCH)
+	elif event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).physical_keycode == KEY_HOME:
+		pitch_deg = -1.0   # Standardwinkel

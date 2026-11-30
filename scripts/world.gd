@@ -85,6 +85,7 @@ func _ready() -> void:
 	rig.name = "CameraRig"
 	rig.terrain = terrain
 	rig.bounds = Terrain.HALF - 20.0
+	rig.hidden_zones = [[Terrain.VALLEY, Terrain.RIDGE_R - 8.0, CLOUD_H + 10.0]]
 	rig.edge_scroll = false
 	add_child(rig)
 	rig.center_on(terrain.start_pos + Vector3(0, 0, 8))
@@ -117,6 +118,8 @@ func _ready() -> void:
 		rig.dist = float(c[2])
 		rig.target_dist = float(c[2])
 		rig.yaw = deg_to_rad(float(c[3]))
+		if c.size() > 4:
+			rig.pitch_deg = float(c[4])
 		rig.focus.y = terrain.height_at(float(c[0]), float(c[1]))
 	var f_arg := Game.user_arg("--follow=")
 	if f_arg != "":
@@ -172,6 +175,53 @@ func _spawn_village() -> void:
 	_spawn_campfire(c + Vector3(0, 0, 14))
 	_spawn_plaza(c)
 	_spawn_gate()
+	_spawn_valley_clouds()
+
+
+const CLOUD_H := 34.0
+
+
+## Wolkendecke über dem Talkessel: Das Bestiarium bleibt verborgen, nur das Tor ist zu sehen.
+func _spawn_valley_clouds() -> void:
+	var v: Vector2 = Terrain.VALLEY
+	var r: float = Terrain.RIDGE_R + 4.0
+	var sh: Shader = load("res://shaders/wolkendecke.gdshader")
+	var na := NoiseTexture2D.new()
+	var fa := FastNoiseLite.new()
+	fa.frequency = 0.012
+	fa.fractal_octaves = 5
+	na.noise = fa
+	na.seamless = true
+	var nb := NoiseTexture2D.new()
+	var fb := FastNoiseLite.new()
+	fb.seed = 7
+	fb.frequency = 0.03
+	nb.noise = fb
+	nb.seamless = true
+	var layers := [[CLOUD_H, 1.0, 1.0], [CLOUD_H + 5.0, 0.25, 0.94], [CLOUD_H + 10.0, 0.0, 0.86]]
+	for l in layers:
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(r * 2.0 * float(l[2]), r * 2.0 * float(l[2]))
+		pm.subdivide_width = 8
+		pm.subdivide_depth = 8
+		mi.mesh = pm
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("noise_a", na)
+		m.set_shader_parameter("noise_b", nb)
+		m.set_shader_parameter("density", l[1])
+		m.set_shader_parameter("speed", 0.003 + float(l[1]) * 0.002)
+		mi.material_override = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(v.x, l[0], v.y)
+		mi.name = "Wolkendecke"
+		add_child(mi)
+
+
+## Liegt der Punkt im verborgenen Talkessel (Bestiarium)?
+func in_hidden_valley(x: float, z: float) -> bool:
+	return Vector2(x, z).distance_to(Terrain.VALLEY) < Terrain.RIDGE_R - 6.0
 
 
 ## Das große Tor in der Schlucht zum Talkessel (Bestiarium). Vorerst verschlossen.
@@ -1225,6 +1275,9 @@ func ground_at_mouse(mp: Vector2) -> Variant:
 	var o := cam.project_ray_origin(mp)
 	var d := cam.project_ray_normal(mp)
 	var hit = terrain.raycast(o, d)
+	# Über dem Bestiarium greift die Hand ins Leere (Wolkendecke)
+	if hit != null and in_hidden_valley((hit as Vector3).x, (hit as Vector3).z):
+		return null
 	# Über dem Meer zählt die Wasseroberfläche – nicht der Meeresgrund darunter
 	if d.y < -0.001 and (hit == null or (hit as Vector3).y < Game.SEA_LEVEL):
 		var t := (Game.SEA_LEVEL - o.y) / d.y

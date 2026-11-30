@@ -383,5 +383,9 @@ func make_minimap_image(res := 256) -> Image:
 				c = Color(0.3, 0.48, 0.2).lerp(Color(0.45, 0.55, 0.3), clampf(h / 25.0, 0.0, 1.0))
 				if s > 0.32 or h > 22.0:
 					c = Color(0.5, 0.5, 0.5)
+			# Bestiarium unter der Wolkendecke: auf der Karte nur Wolken
+			var dv := Vector2(wx, wz).distance_to(VALLEY)
+			if dv < RIDGE_R - 4.0:
+				c = Color(0.82, 0.84, 0.88).lerp(Color(0.68, 0.7, 0.75), clampf(n_detail.get_noise_2d(wx * 3.0, wz * 3.0) + 0.5, 0.0, 1.0))
 			img.set_pixel(x, y, c)
 	return img
