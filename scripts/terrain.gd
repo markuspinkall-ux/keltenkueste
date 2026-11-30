@@ -1,7 +1,7 @@
 class_name Terrain
 extends Node3D
-## Prozedurales keltisches Küstenterrain: Meer im Osten, Strand, grüne Hügel,
-## Felsgrate, Klippen im Norden, Berge im Westen.
+## Prozedurale keltische Inselwelt: eine große Startinsel mit dem Dorf und
+## mehrere kleinere Inseln, getrennt durch Meer.
 
 const SIZE := 480.0
 const N := 320
@@ -29,6 +29,15 @@ var mine_spots: Array[Vector2] = []
 var circle_spot := Vector2.ZERO
 var _mine_h: Array = []
 
+# Inseln: [Mitte x, Mitte z, Radius, Hügelhöhe]. Index 0 = Startinsel mit dem Dorf.
+const ISLANDS := [
+	[0.0, 8.0, 100.0, 15.0],
+	[-162.0, -152.0, 60.0, 20.0],
+	[166.0, -142.0, 58.0, 13.0],
+	[-150.0, 158.0, 66.0, 18.0],
+	[168.0, 166.0, 50.0, 11.0],
+]
+
 
 func generate(seed_val: int) -> void:
 	n_hills.seed = seed_val
@@ -38,7 +47,7 @@ func generate(seed_val: int) -> void:
 	n_detail.frequency = 0.06
 	n_detail.fractal_octaves = 3
 	n_coast.seed = seed_val + 2
-	n_coast.frequency = 0.012
+	n_coast.frequency = 0.02
 	n_coast.fractal_octaves = 3
 	n_ridge.seed = seed_val + 3
 	n_ridge.frequency = 0.011
@@ -47,10 +56,10 @@ func generate(seed_val: int) -> void:
 	n_forest.frequency = 0.018
 	n_forest.fractal_octaves = 3
 
-	var sz := 8.0
-	start_pos = Vector3(coast_x(sz) - 40.0, start_h, sz)
-	mine_spots = [Vector2(start_pos.x - 62.0, start_pos.z - 70.0), Vector2(start_pos.x - 92.0, start_pos.z + 62.0)]
-	circle_spot = Vector2(start_pos.x - 30.0, start_pos.z + 118.0)
+	start_pos = Vector3(0.0, start_h, 12.0)
+	# Goldmine auf der Startinsel + eine auf Insel 2; Steinkreis auf Insel 4
+	mine_spots = [Vector2(-52.0, -42.0), Vector2(166.0, -150.0)]
+	circle_spot = Vector2(-150.0, 158.0)
 	_mine_h = []
 	for m in mine_spots:
 		# Plateau etwas über dem höchsten Punkt der Umgebung
@@ -74,8 +83,12 @@ func generate(seed_val: int) -> void:
 	_build_mesh()
 
 
-func coast_x(z: float) -> float:
-	return 52.0 + n_coast.get_noise_1d(z * 0.7) * 30.0
+func island_of(x: float, z: float) -> int:
+	for i in ISLANDS.size():
+		var isl: Array = ISLANDS[i]
+		if Vector2(x, z).distance_to(Vector2(isl[0], isl[1])) < isl[2] * 1.15:
+			return i
+	return -1
 
 
 func _height_fn(x: float, z: float) -> float:
@@ -90,29 +103,22 @@ func _height_fn(x: float, z: float) -> float:
 	h = lerpf(h, circle_h, 1.0 - smoothstep(14.0, 34.0, dc))
 	# Siedlungsplatz einebnen
 	var ds := Vector2(x, z).distance_to(Vector2(start_pos.x, start_pos.z))
-	h = lerpf(h, start_h + n_detail.get_noise_2d(x, z) * 0.15, 1.0 - smoothstep(32.0, 58.0, ds))
+	h = lerpf(h, start_h + n_detail.get_noise_2d(x, z) * 0.15, 1.0 - smoothstep(44.0, 62.0, ds))
 	return h
 
 
 func _base_height(x: float, z: float) -> float:
-	var inland := coast_x(z) - x
 	var hills := n_hills.get_noise_2d(x, z) * 0.5 + 0.5
 	var detail := n_detail.get_noise_2d(x, z)
-	var land := 1.8 + pow(hills, 1.7) * 22.0 + detail * 0.9
-	var r := 1.0 - absf(n_ridge.get_noise_2d(x, z))
-	land += pow(r, 7.0) * 10.0 * smoothstep(25.0, 90.0, inland)
-	var h := lerpf(1.15 + detail * 0.25, land, smoothstep(0.0, 50.0, inland))
-
-	# Klippen im Norden: hohes Plateau, das steil ins Meer abfällt
-	var cliffiness := smoothstep(-55.0, -115.0, z)
-	h += cliffiness * smoothstep(-2.0, 14.0, inland) * (1.0 - smoothstep(60.0, 110.0, inland)) * (12.0 + detail * 2.0)
-	var sea_w := lerpf(38.0, 7.0, cliffiness)
-	if inland < 4.0:
-		h = lerpf(-10.0 + detail * 0.6, h, smoothstep(4.0 - sea_w, 4.0, inland))
-
-	# Berge im Westen als Kartenrand
-	h += smoothstep(-115.0, -215.0, x) * (26.0 + hills * 24.0)
-
+	var ridge := 1.0 - absf(n_ridge.get_noise_2d(x, z))
+	var sea_floor := -13.0 + detail * 0.6
+	var h := sea_floor
+	for isl in ISLANDS:
+		var dn := Vector2(x, z).distance_to(Vector2(isl[0], isl[1])) / float(isl[2]) + n_coast.get_noise_2d(x, z) * 0.22
+		var mask := 1.0 - smoothstep(0.5, 1.0, dn)
+		var inner := smoothstep(0.85, 0.3, dn)
+		var land := 1.4 + detail * 0.3 + (pow(hills, 1.5) * float(isl[3]) + pow(ridge, 7.0) * 8.0) * inner
+		h = maxf(h, lerpf(sea_floor, land, mask))
 	return h
 
 

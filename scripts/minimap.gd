@@ -1,5 +1,5 @@
 extends Control
-## Minimap: Karte, Einheiten, Gebäude, Kamerasicht. Linksklick springt, Rechtsklick befiehlt.
+## Minimap: Inseln, Dorfbewohner, Gebäude, Kamerasicht. Linksklick springt dorthin.
 
 var world: Node
 var tex: ImageTexture
@@ -71,8 +71,6 @@ func _gui_input(event: InputEvent) -> void:
 			_drag = mb.pressed
 			if mb.pressed:
 				world.rig.center_on(_to_world(mb.position))
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			world.command_target(null, _to_world(mb.position))
 		accept_event()
 	elif event is InputEventMouseMotion and _drag:
 		world.rig.center_on(_to_world((event as InputEventMouseMotion).position))

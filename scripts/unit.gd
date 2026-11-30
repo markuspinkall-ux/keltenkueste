@@ -6,7 +6,7 @@ extends Node3D
 ## Sobald ein GLB eine AnimationPlayer-Spur mit "idle"/"walk"/"work"/"attack"
 ## mitbringt, wird diese automatisch verwendet.
 
-enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK, SHOOT, TO_CARCASS, PICKUP }
+enum S { IDLE, MOVE, TO_RESOURCE, GATHER, IN_MINE, TO_DEPOSIT, TO_BUILD, BUILD, TO_ATTACK, ATTACK, SHOOT, TO_CARCASS, PICKUP, FARM }
 
 const CAPACITY := 20         # Menge pro Arbeitsgang
 const WORK_TIME := 20.0      # Sekunden Arbeit, dann zurück zum Lager
@@ -15,6 +15,7 @@ const STATE_NAMES := {
 	S.IN_MINE: "In der Mine", S.TO_DEPOSIT: "Bringt Rohstoffe", S.TO_BUILD: "Geht zur Baustelle",
 	S.BUILD: "Baut", S.TO_ATTACK: "Pirscht sich an", S.ATTACK: "Kämpft",
 	S.SHOOT: "Schießt", S.TO_CARCASS: "Holt die Beute", S.PICKUP: "Hebt die Beute auf",
+	S.FARM: "Bestellt das Feld",
 }
 
 var kind := "unit"
@@ -70,6 +71,8 @@ var recoil := 0.0
 var nock := 0.0
 var _progress_pos := Vector3.ZERO
 var _progress_t := 0.0
+var can_swim := false
+var swimming := false
 
 
 func setup(w: Node, t: String, pos: Vector3) -> void:
@@ -222,6 +225,7 @@ func short_status() -> String:
 		S.SHOOT: return "Schießt"
 		S.TO_CARCASS: return "Holt die Beute"
 		S.PICKUP: return "Hebt Beute auf"
+		S.FARM: return "Feldarbeit %d s" % int(WORK_TIME - work_timer)
 		S.ATTACK: return "Kämpft"
 		S.BUILD: return "Baut"
 		S.TO_BUILD: return "Zur Baustelle"
@@ -437,6 +441,15 @@ func _process(delta: float) -> void:
 					target_node.queue_free()
 				on_kill(40)
 				world.float_text(global_position + Vector3.UP * 3.0, "Beute: 40 Nahrung", Game.RES_COLORS["nahrung"])
+		S.FARM:
+			# Feldarbeit an einer Stelle: 20 s arbeiten, dann Ernte
+			working = true
+			_face(target_pos, delta)
+			work_timer += delta
+			if work_timer >= WORK_TIME:
+				work_timer = 0.0
+				Game.add_res("nahrung", 10)
+				world.float_text(global_position + Vector3.UP * 3.0, "+10 Nahrung", Game.RES_COLORS["nahrung"])
 		S.ATTACK:
 			if not _valid(target_node) or target_node.dead:
 				_after_hunt()
@@ -559,12 +572,19 @@ func _move_to(dest: Vector3, stop_dist: float, delta: float, ignore: Node3D, spe
 	var step := steer * speed * speed_mul * delta
 	var np := global_position + step
 	var h: float = world.terrain.height_at(np.x, np.z)
+	swimming = false
 	if h < Game.SEA_LEVEL + 0.25:
-		# Nicht ins Wasser laufen
-		stuck_t += delta
-		if stuck_t > 0.6:
-			return true
-		return false
+		if can_swim:
+			# schwimmen: langsamer, Kopf über Wasser
+			swimming = true
+			np = global_position + steer * speed * 0.45 * delta
+			h = maxf(world.terrain.height_at(np.x, np.z), Game.SEA_LEVEL - 1.5)
+		else:
+			# Nicht ins Wasser laufen
+			stuck_t += delta
+			if stuck_t > 0.6:
+				return true
+			return false
 	stuck_t = maxf(stuck_t - delta, 0.0)
 	global_position = Vector3(np.x, h, np.z)
 	# Festhängen erkennen: kaum Fortschritt -> seitlich ausweichen

@@ -25,6 +25,9 @@ var prod_timer := 0.0
 var rally := Vector3.ZERO
 var has_rally := false
 var tribe := "spieler"
+var hp := 100.0
+var max_hp := 100.0
+var destroyed_once := false
 var ground_h = null   # Höhe des eingeebneten Baugrunds (für Spielstände)
 
 
@@ -40,11 +43,12 @@ func setup(w: Node, t: String, pos: Vector3, yaw: float, built: bool) -> void:
 	model_root = Node3D.new()
 	add_child(model_root)
 	model = Game.make_model(def.model, "xz", def.fit, def.yaw)
-	Game.apply_building_shader(model, tribe)
 	model_root.add_child(model)
 	model.position.y = -0.35   # leicht einsinken lassen gegen Schweben
 	model_h = (model.get_meta("size") as Vector3).y
 	pick_height = model_h * 0.8
+	max_hp = 120.0 + radius * 45.0
+	hp = max_hp
 
 	ring = world.make_ring(radius + 1.2, Color(0.45, 1.0, 0.45, 0.9), 0.04)
 	ring.visible = false
@@ -115,7 +119,7 @@ func add_progress(delta: float) -> void:
 
 func _update_construction() -> void:
 	model_root.position.y = lerpf(-model_h * 0.92, 0.0, ease(progress, 0.6))
-	label.text = "Baustelle %d %%" % int(progress * 100.0)
+	label.text = ("Ruine – Wiederaufbau %d %%" if destroyed_once else "Baustelle %d %%") % int(progress * 100.0)
 	label.visible = true
 	dust.emitting = progress > 0.0
 
@@ -127,9 +131,47 @@ func _finish(announce: bool) -> void:
 	label.visible = false
 	Game.pop_cap += def.get("pop", 0)
 	Game.resources_changed.emit()
+	hp = max_hp
 	if announce:
-		Game.notify("%s fertiggestellt!" % display_name)
 		world.on_building_complete(self)
+
+
+## Treffer (z. B. durch einen geworfenen Stein). Gibt true zurück, wenn das Gebäude einstürzt.
+func damage(amount: float) -> bool:
+	if not complete:
+		return false
+	hp -= amount
+	dust.restart()
+	dust.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(func(): if complete: dust.emitting = false)
+	var tw := create_tween()
+	tw.tween_property(model_root, "rotation:z", 0.04, 0.06)
+	tw.tween_property(model_root, "rotation:z", -0.03, 0.08)
+	tw.tween_property(model_root, "rotation:z", 0.0, 0.1)
+	if hp <= 0.0:
+		collapse()
+		return true
+	world.float_text(global_position + Vector3.UP * (model_h * 0.6), "-%d" % int(amount), Color(1.0, 0.55, 0.4))
+	return false
+
+
+## Einsturz: Gebäude sackt zur Ruine zusammen und wird zur Baustelle.
+func collapse(instant := false) -> void:
+	complete = false
+	progress = 0.0
+	destroyed_once = true
+	world.on_building_destroyed(self)
+	if instant:
+		_update_construction()
+		return
+	dust.emitting = true
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(model_root, "position:y", -model_h * 0.92, 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(model_root, "rotation:z", 0.12, 1.6)
+	tw.chain().tween_callback(func():
+		model_root.rotation.z = 0.0
+		_update_construction())
 
 
 func cancel_construction() -> void:

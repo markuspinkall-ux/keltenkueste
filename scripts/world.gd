@@ -1,42 +1,52 @@
 extends Node3D
-## Spielwelt: erzeugt Landschaft, Natur, Startkolonie und verarbeitet die
-## Spielersteuerung (Auswahl, Befehle, Bauen).
+## Celtic Gods – Spielwelt der Göttersimulation:
+## Inselwelt, fertiges Dorf mit eigenem Tagesablauf, Tag und Nacht, Glaube,
+## Gotteshand zum Aufheben und Werfen von Dorfbewohnern und Steinen.
 
 const MAP_SEED := 7311
+const DAY_SECONDS := 480.0          # Echtzeit-Sekunden pro Spieltag
+const FAITH_DECAY_PER_HOUR := 0.25  # Glaube sinkt langsam, wenn der Gott sich nicht zeigt
+
+const NAMES := ["Brigid", "Cormac", "Aine", "Fergus", "Niamh", "Ronan", "Siobhan", "Declan", "Eithne",
+	"Oisin", "Maeve", "Tadhg", "Grainne", "Bran", "Orla", "Colm", "Deirdre", "Lugh", "Saoirse", "Conall"]
+
+# Dorfanlage relativ zum Dorfplatz: [Typ, x, z]
+const VILLAGE := [
+	["rathaus", 0, -6],
+	["fachwerkhaus", -19, -14], ["fachwerkhaus", 19, -14], ["fachwerkhaus", -24, 8], ["fachwerkhaus", 24, 8],
+	["fachwerkhof", -12, 30], ["fachwerkhof", 12, 30],
+	["schmiede", 0, -29], ["holzlager", -33, -26], ["saegewerk", -36, 26], ["bauernhof", 36, 27],
+]
+const ROLES := ["holzfaeller", "holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "jaeger", "jaeger",
+	"bauer", "bauer", "bauer", "krieger", "krieger"]
 
 var terrain: Terrain
 var rig: CameraRig
 var hud: Node
+var hand: GodHand
 var sun: DirectionalLight3D
+var moon: DirectionalLight3D
+var env_res: Environment
+var sky_mat: ProceduralSkyMaterial
+var fire_light: OmniLight3D
 var rng := RandomNumberGenerator.new()
 
-var units: Array = []
+var units: Array = []          # Dorfbewohner
 var buildings: Array = []
 var resources: Array = []
+var resource_list: Array = []
 var animals: Array = []
-var blockers: Array = []       # Deko-Hindernisse (Felsen, Bäche, Menhire)
-var decorations: Array = []    # alles, was nach dem Einebnen neu aufs Terrain gesetzt wird
+var stones: Array = []
+var blockers: Array = []
+var decorations: Array = []
 var selected: Array = []
-var resource_list: Array = []   # alle Rohstoffquellen in fester Reihenfolge (für Spielstände)
 var _obstacles: Array = []
 var _obstacles_dirty := true
 
 var _ring_shader: Shader
-var _ghost_shader: Shader
 var _rock_meshes: Array = []
 var _rock_mat: StandardMaterial3D
-
-# Steuerung
-var dragging := false
-var drag_start := Vector2.ZERO
-var build_type := ""
-var ghost: Node3D
-var ghost_mat: ShaderMaterial
-var ghost_yaw := 0.0
-var ghost_ok := false
-var ghost_reason := ""
-var move_marker: MeshInstance3D
-var _marker_t := 0.0
+var campfire_pos := Vector3.ZERO
 var deer_timer := 0.0
 var paused := false
 
@@ -45,7 +55,6 @@ func _ready() -> void:
 	Game.reset()
 	rng.seed = MAP_SEED
 	_ring_shader = load("res://shaders/ring.gdshader")
-	_ghost_shader = load("res://shaders/ghost.gdshader")
 
 	terrain = Terrain.new()
 	terrain.name = "Terrain"
@@ -54,29 +63,40 @@ func _ready() -> void:
 
 	_setup_environment()
 	_setup_water()
+	_build_rock_assets()
+	_spawn_village()
 	_spawn_nature()
-	_spawn_colony()
+	_spawn_stones()
 	_spawn_animals()
 
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	rig.terrain = terrain
+	rig.bounds = 215.0
+	rig.edge_scroll = false
 	add_child(rig)
-	rig.center_on(terrain.start_pos + Vector3(4, 0, 9))
-
-	move_marker = make_ring(1.0, Color(0.5, 1.0, 0.5, 1.0), 0.18)
-	move_marker.visible = false
-	add_child(move_marker)
+	rig.center_on(terrain.start_pos + Vector3(0, 0, 8))
 
 	hud = load("res://scripts/hud.gd").new()
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(self)
 
+	hand = GodHand.new()
+	hand.name = "Gotteshand"
+	add_child(hand)
+	hand.setup(self)
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
+	_spawn_villagers()
+
 	Game.start_music()
 	Game.start_coast_sounds()
-	Game.notify("Willkommen an der Küste! Gründe deine Kolonie.")
+	Game.notify("Dein Volk erwartet dich. Zeige ihm deine Macht!")
 
+	if Game.pending_load:
+		Game.pending_load = false
+		load_game()
 	var cam_arg := Game.user_arg("--cam=")
 	if cam_arg != "":
 		var c := cam_arg.split(";")
@@ -85,71 +105,592 @@ func _ready() -> void:
 		rig.target_dist = float(c[2])
 		rig.yaw = deg_to_rad(float(c[3]))
 		rig.focus.y = terrain.height_at(float(c[0]), float(c[1]))
-	var loaded := false
-	if Game.pending_load:
-		Game.pending_load = false
-		load_game()
-		loaded = true
+	var m_arg := Game.user_arg("--mouse=")
+	if m_arg != "":
+		var mm := m_arg.split(";")
+		get_viewport().warp_mouse(Vector2(float(mm[0]), float(mm[1])))
+	var h_arg := Game.user_arg("--hour=")
+	if h_arg != "":
+		Game.hour = float(h_arg)
+	if OS.get_cmdline_user_args().has("--handtest"):
+		_hand_test.call_deferred()
 	if OS.get_cmdline_user_args().has("--nohud"):
 		hud.visible = false
-	if not loaded and OS.get_cmdline_user_args().has("--demo"):
-		_run_demo.call_deferred()
-	if not loaded and OS.get_cmdline_user_args().has("--savetest"):
-		get_tree().create_timer(1.5).timeout.connect(func():
-			print("TEST vorher: Gebaeude=", buildings.size(), " Einheiten=", units.size(), " Holz=", Game.res.holz)
-			save_game()
-			reload_with_save())
-	if loaded:
-		print("TEST nachher: Gebaeude=", buildings.size(), " Einheiten=", units.size(), " Holz=", Game.res.holz,
-			" gefaellt=", resource_list.filter(func(r): return r.depleted).size())
+		hand.set_process(false)
+		hand.visible = false
+	_update_daylight()
 
 
-## Testablauf: Arbeiter losschicken, Gebäude bauen, Krieger jagen lassen.
-func _run_demo() -> void:
-	Game.res = {"holz": 2000, "gold": 1000, "nahrung": 1000}
-	var lj: Array = units.filter(func(u): return u.type == "holzfaeller")
-	var gg: Array = units.filter(func(u): return u.type == "goldgraeber")
-	var kr: Array = units.filter(func(u): return u.type == "jaeger")
-	var tree := nearest_resource(terrain.start_pos, "holz", 400.0)
-	lj[0].cmd_gather(tree)
-	gg[0].cmd_gather(nearest_resource(terrain.start_pos, "gold", 400.0))
-	var deer: Animal = null
-	for a in animals:
-		if a.type == "reh":
-			deer = a
-			break
-	if deer:
-		for k in kr:
-			k.cmd_attack(deer)
-	# zwei Baustellen
-	set_selection([lj[1], gg[1]])
-	for spec in [["fachwerkhaus", Vector3(-14, 0, 16)], ["bauernhof", Vector3(-16, 0, -18)], ["holzlager", Vector3(8, 0, 24)]]:
-		var p: Vector3 = terrain.start_pos + spec[1]
+func _exit_tree() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# ====================================================================== Dorf
+func village_center() -> Vector3:
+	return terrain.start_pos
+
+
+func _spawn_village() -> void:
+	var c := terrain.start_pos
+	c.y = terrain.height_at(c.x, c.z)
+	terrain.paint_dirt(c, 20.0, 0.9)
+	for v in VILLAGE:
+		var p := c + Vector3(float(v[1]), 0, float(v[2]))
+		var r: float = Game.BUILDINGS[v[0]].radius
+		var gh := terrain.height_at(p.x, p.z)
+		terrain.flatten(p, r + 1.0, gh, false)
+		terrain.paint_dirt(p, r + 3.0, 1.0)
+		for k in 6:
+			terrain.paint_dirt(p.lerp(c, k / 6.0), 2.2, 0.6)
+	terrain.rebuild()
+	for v in VILLAGE:
+		var p := c + Vector3(float(v[1]), 0, float(v[2]))
 		p.y = terrain.height_at(p.x, p.z)
-		build_type = spec[0]
-		ghost = Game.make_model(Game.BUILDINGS[spec[0]].model, "xz", 1.0)
-		add_child(ghost)
-		ghost.global_position = p
-		ghost_mat = ShaderMaterial.new()
-		ghost_reason = _placement_problem(spec[0], p)
-		ghost_ok = ghost_reason == ""
-		print("DEMO place ", spec[0], " -> ", ghost_reason)
-		_try_place(false)
-		cancel_build()
-	var bs: Array = buildings.filter(func(b): return not b.complete)
-	if bs.size() > 0:
-		bs[0].add_progress(Game.BUILDINGS[bs[0].type].time * 0.45)
-	if bs.size() > 2:
-		bs[2].add_progress(Game.BUILDINGS[bs[2].type].time * 2.0)
-	buildings[0].queue_unit("holzfaeller")
-	set_selection([lj[0]])
-	print("DEMO start=", terrain.start_pos, " baum=", tree.global_position, " mine=", terrain.mine_spots[0])
+		# Eingang zeigt zum Dorfplatz
+		var yaw := atan2(c.x - p.x, c.z - p.z)
+		var b := spawn_building(v[0], p, yaw, true)
+		b.ground_h = p.y
+	_spawn_campfire(c + Vector3(0, 0, 14))
 
 
-# ====================================================================== Welt
+func _spawn_campfire(p: Vector3) -> void:
+	p.y = terrain.height_at(p.x, p.z)
+	campfire_pos = p
+	terrain.paint_dirt(p, 5.0, 1.0)
+	var root := Node3D.new()
+	root.name = "Lagerfeuer"
+	root.position = p
+	add_child(root)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.32, 0.2, 0.12)
+	for i in 6:
+		var log_mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.16
+		cm.bottom_radius = 0.18
+		cm.height = 1.6
+		log_mi.mesh = cm
+		log_mi.material_override = wood
+		var a := TAU * i / 6.0
+		log_mi.position = Vector3(cos(a) * 0.35, 0.35, sin(a) * 0.35)
+		log_mi.rotation = Vector3(0, -a, deg_to_rad(65))
+		root.add_child(log_mi)
+	for i in 10:
+		var st := _make_rock(Vector3.ONE * 0.35, rng.randf() * TAU)
+		var a2 := TAU * i / 10.0
+		st.position = Vector3(cos(a2) * 1.4, -0.15, sin(a2) * 1.4)
+		root.add_child(st)
+	var fire := CPUParticles3D.new()
+	fire.amount = 40
+	fire.lifetime = 0.9
+	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire.emission_sphere_radius = 0.35
+	fire.direction = Vector3.UP
+	fire.spread = 15.0
+	fire.initial_velocity_min = 1.2
+	fire.initial_velocity_max = 2.4
+	fire.gravity = Vector3(0, 1.0, 0)
+	fire.scale_amount_min = 0.6
+	fire.scale_amount_max = 1.2
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.85, 0.3, 1.0))
+	grad.set_color(1, Color(0.9, 0.2, 0.05, 0.0))
+	fire.color_ramp = grad
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.5, 0.5)
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.vertex_color_use_as_albedo = true
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	qm.material = fm
+	fire.mesh = qm
+	fire.position.y = 0.5
+	root.add_child(fire)
+	fire_light = OmniLight3D.new()
+	fire_light.light_color = Color(1.0, 0.6, 0.25)
+	fire_light.omni_range = 14.0
+	fire_light.light_energy = 1.5
+	fire_light.position.y = 1.5
+	root.add_child(fire_light)
+	var b := Node3D.new()
+	b.position = p
+	b.set_meta("radius", 2.0)
+	add_child(b)
+	blockers.append(b)
+
+
+func _spawn_villagers() -> void:
+	# Schlafplätze: Wohnhaus 3, Langhaus 5
+	var beds: Array = []
+	for b in buildings:
+		var n := 3 if b.type == "fachwerkhaus" else (5 if b.type == "fachwerkhof" else 0)
+		for _k in n:
+			beds.append(b)
+	for i in ROLES.size():
+		var home: Node3D = beds[i % beds.size()]
+		var dir := Vector3(sin(home.rotation.y), 0, cos(home.rotation.y))
+		var p: Vector3 = home.global_position + dir * (home.radius + 2.0) + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2))
+		p.y = terrain.height_at(p.x, p.z)
+		spawn_villager(ROLES[i], p, home, NAMES[i % NAMES.size()])
+
+
+func spawn_villager(role: String, pos: Vector3, home: Node3D, nm: String) -> Villager:
+	var v := Villager.new()
+	v.name = nm
+	add_child(v)
+	v.setup_villager(self, role, pos, home, nm)
+	units.append(v)
+	return v
+
+
+func population() -> int:
+	return units.size()
+
+
+func gathering_spot() -> Vector3:
+	var a := rng.randf() * TAU
+	var r := rng.randf_range(3.5, 8.0)
+	var p := campfire_pos + Vector3(cos(a) * r, 0, sin(a) * r)
+	p.y = terrain.height_at(p.x, p.z)
+	return p
+
+
+func patrol_point() -> Vector3:
+	var a := rng.randf() * TAU
+	var r := rng.randf_range(30.0, 55.0)
+	var p := village_center() + Vector3(cos(a) * r, 0, sin(a) * r)
+	p.y = terrain.height_at(p.x, p.z)
+	return p
+
+
+func nearest_building(p: Vector3, type: String) -> Building:
+	var best: Building = null
+	var bd := INF
+	for b in buildings:
+		if b.type == type and b.complete:
+			var d: float = b.global_position.distance_squared_to(p)
+			if d < bd:
+				bd = d
+				best = b
+	return best
+
+
+## Zerstörtes Gebäude, an dem noch Platz für einen Handwerker ist.
+func repair_site_for(v: Node3D) -> Building:
+	for b in buildings:
+		if b.complete:
+			continue
+		var n := 0
+		for u in units:
+			if u != v and u.target_node == b and u.state in [Unit.S.TO_BUILD, Unit.S.BUILD]:
+				n += 1
+		if n < 3:
+			return b
+	return null
+
+
+func on_building_complete(b: Node3D) -> void:
+	Game.notify("%s wurde wieder aufgebaut." % b.display_name)
+
+
+func on_resource_depleted(r: ResourceNode) -> void:
+	resources.erase(r)
+	_obstacles_dirty = true
+
+
+func on_animal_died(a: Animal) -> void:
+	animals.erase(a)
+
+
+func _spawn_animals() -> void:
+	# Zwei Herden auf der Startinsel, weitere auf den anderen Inseln
+	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
+	var herds := 0
+	var tries := 0
+	while herds < 7 and tries < 4000:
+		tries += 1
+		var x := rng.randf_range(-220.0, 220.0)
+		var z := rng.randf_range(-220.0, 220.0)
+		if not _land_ok(x, z, 3.0, 18.0, 0.25):
+			continue
+		var d := Vector2(x, z).distance_to(start2)
+		if herds < 2:
+			if d < 58.0 or terrain.island_of(x, z) != 0:
+				continue
+		elif d < 70.0:
+			continue
+		herds += 1
+		for _k in rng.randi_range(2, 3):
+			_spawn_deer(Vector3(x + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)))
+
+
+# ====================================================================== Tageszeit
+func schedule_phase(offset := 0.0) -> String:
+	var h := fposmod(Game.hour + offset, 24.0)
+	if h >= 6.0 and h < 12.0:
+		return "arbeit"
+	if h >= 12.0 and h < 13.0:
+		return "mittag"
+	if h >= 13.0 and h < 18.0:
+		return "arbeit"
+	if h >= 18.0 and h < 21.5:
+		return "abend"
+	return "schlaf"
+
+
+func time_text() -> String:
+	var h := int(Game.hour)
+	var m := int((Game.hour - h) * 60.0)
+	var names := {"arbeit": "Arbeitszeit", "mittag": "Mittag", "abend": "Abend", "schlaf": "Nacht"}
+	return "Tag %d · %02d:%02d · %s" % [Game.day, h, m, names[schedule_phase()]]
+
+
+func _update_daylight() -> void:
+	var t := (Game.hour - 6.0) / 12.0          # 0 = Sonnenaufgang, 1 = Sonnenuntergang
+	var elev := sin(t * PI) if t > 0.0 and t < 1.0 else -0.3
+	var day_f := smoothstep(-0.05, 0.25, elev)
+	sun.rotation_degrees = Vector3(-maxf(elev, 0.08) * 72.0, lerpf(-80.0, -260.0, clampf(t, 0.0, 1.0)), 0.0)
+	sun.light_energy = 1.25 * day_f
+	sun.light_color = Color(1.0, 0.6, 0.35).lerp(Color(1.0, 0.95, 0.86), smoothstep(0.0, 0.45, elev))
+	sun.visible = day_f > 0.01
+	moon.light_energy = 0.28 * (1.0 - day_f)
+	env_res.ambient_light_energy = lerpf(0.22, 0.85, day_f)
+	sky_mat.sky_top_color = Color(0.02, 0.03, 0.08).lerp(Color(0.32, 0.47, 0.68), day_f)
+	var hz := Color(0.06, 0.07, 0.14).lerp(Color(0.74, 0.79, 0.84), day_f)
+	if elev > -0.1 and elev < 0.25:
+		hz = hz.lerp(Color(0.95, 0.6, 0.4), 0.5 * clampf(1.0 - absf(elev - 0.07) / 0.18, 0.0, 1.0))
+	sky_mat.sky_horizon_color = hz
+	sky_mat.ground_horizon_color = hz
+	if fire_light:
+		fire_light.light_energy = lerpf(3.0, 0.8, day_f) + sin(Time.get_ticks_msec() * 0.013) * 0.25
+
+
+func _process(delta: float) -> void:
+	var dh := delta * 24.0 / DAY_SECONDS
+	Game.hour += dh
+	if Game.hour >= 24.0:
+		Game.hour -= 24.0
+		Game.day += 1
+		Game.notify("Ein neuer Tag bricht an – Tag %d" % Game.day)
+	# Glaube sinkt langsam; abends am Lagerfeuer beten die Dorfbewohner
+	var faith_change := -FAITH_DECAY_PER_HOUR * dh
+	if schedule_phase() == "abend":
+		var praying := 0
+		for u in units:
+			if u.visible and u.global_position.distance_to(campfire_pos) < 12.0:
+				praying += 1
+		faith_change += 0.05 * praying * dh
+	Game.add_faith(faith_change)
+	_update_daylight()
+	# Wild nachwachsen lassen
+	deer_timer += delta
+	if deer_timer > 45.0:
+		deer_timer = 0.0
+		var deer := 0
+		for a in animals:
+			if a.type == "reh":
+				deer += 1
+		if deer < 12:
+			for _i in 20:
+				var x := rng.randf_range(-220.0, 220.0)
+				var z := rng.randf_range(-220.0, 220.0)
+				if _land_ok(x, z, 3.0, 18.0, 0.25) and Vector2(x, z).distance_to(Vector2(terrain.start_pos.x, terrain.start_pos.z)) > 60.0:
+					_spawn_deer(Vector3(x, 0, z))
+					break
+
+
+# ====================================================================== Gotteshand
+func pick_grabbable(mp: Vector2) -> Node3D:
+	var cam := rig.cam
+	var best: Node3D = null
+	var best_score := INF
+	var right := cam.global_basis.x
+	var cands: Array = []
+	for u in units:
+		if u.can_be_grabbed():
+			cands.append(u)
+	for s in stones:
+		if s.can_be_grabbed():
+			cands.append(s)
+	for e in cands:
+		var pos: Vector3 = e.global_position
+		if cam.is_position_behind(pos):
+			continue
+		var b := cam.unproject_position(pos)
+		var t := cam.unproject_position(pos + Vector3.UP * e.pick_height)
+		var r := maxf((cam.unproject_position(pos + right * e.radius) - b).length(), 12.0)
+		if mp.x < minf(b.x, t.x) - r or mp.x > maxf(b.x, t.x) + r or mp.y < minf(b.y, t.y) - r * 0.4 or mp.y > maxf(b.y, t.y) + r * 0.5:
+			continue
+		var score: float = cam.global_position.distance_to(pos) + (0.0 if e.kind == "unit" else 4.0)
+		if score < best_score:
+			best_score = score
+			best = e
+	return best
+
+
+func on_grab(e: Node3D) -> void:
+	if e.kind == "unit":
+		Game.add_faith(0.5)
+		world_text_faith(e.global_position, 0.5)
+
+
+func on_throw(e: Node3D, _v: Vector3) -> void:
+	var gain := 2.0 if e.kind == "unit" else 1.0
+	Game.add_faith(gain)
+	world_text_faith(e.global_position, gain)
+	if e.kind == "unit":
+		Game.notify("%s fliegt durch die Luft! Das Volk erzittert vor deiner Macht." % e.villager_name)
+
+
+func world_text_faith(p: Vector3, amount: float) -> void:
+	float_text(p + Vector3.UP * 3.5, "+%s %% Glaube" % str(snappedf(amount, 0.1)), Color(1.0, 0.9, 0.5))
+
+
+func stone_hit_building(s: Node3D, b: Node3D, speed: float) -> void:
+	if not b.complete:
+		return
+	var dmg: float = speed * s.mass * 6.0
+	var destroyed: bool = b.damage(dmg)
+	if s.thrown_by_god and not s.scored:
+		s.scored = true
+		Game.add_faith(2.0)
+		world_text_faith(b.global_position + Vector3.UP * 4.0, 2.0)
+	if destroyed:
+		Game.add_faith(5.0)
+		world_text_faith(b.global_position + Vector3.UP * 7.0, 5.0)
+		Game.notify("%s wurde zerstört! Dein Volk fürchtet und verehrt dich." % b.display_name)
+
+
+func on_building_destroyed(b: Node3D) -> void:
+	_obstacles_dirty = true
+	for u in units:
+		if u.home == b and u.vmode == Villager.V.SLEEPING:
+			u.wake_up(true)
+
+
+func stone_impact(s: Node3D, _speed: float) -> void:
+	dust(s.global_position)
+	# Dorfbewohner in der Nähe werden umgeworfen
+	for u in units:
+		if u.vmode == Villager.V.NORMAL and u.visible and u.global_position.distance_to(s.global_position) < s.radius + 1.6:
+			u.vmode = Villager.V.STUNNED
+			u.stun_t = 2.5
+			u.pivot.rotation = Vector3(0, 0, PI * 0.5)
+
+
+func dust(p: Vector3) -> void:
+	_burst(p, Color(0.6, 0.52, 0.4, 0.45), 18, 0.25, Vector2(1.5, 3.5), Vector3(0, -1.5, 0), 70.0, 1.2)
+
+
+func splash(p: Vector3) -> void:
+	_burst(p, Color(0.85, 0.95, 1.0, 0.8), 26, 0.12, Vector2(4.0, 7.0), Vector3(0, -14, 0), 25.0, 1.0)
+
+
+func _burst(p: Vector3, col: Color, amount: int, size: float, vel: Vector2, grav: Vector3, spread: float, life: float) -> void:
+	var d := CPUParticles3D.new()
+	d.one_shot = true
+	d.amount = amount
+	d.lifetime = life
+	d.explosiveness = 0.92
+	d.direction = Vector3.UP
+	d.spread = spread
+	d.initial_velocity_min = vel.x
+	d.initial_velocity_max = vel.y
+	d.gravity = grav
+	d.scale_amount_min = 1.0
+	d.scale_amount_max = 2.5
+	var sm := SphereMesh.new()
+	sm.radius = size
+	sm.height = size * 2.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	d.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	d.material_override = m
+	d.position = p
+	add_child(d)
+	d.emitting = true
+	get_tree().create_timer(life + 1.0).timeout.connect(d.queue_free)
+
+
+func _spawn_stones() -> void:
+	var start2 := Vector2(terrain.start_pos.x, terrain.start_pos.z)
+	var placed := 0
+	var tries := 0
+	while placed < 46 and tries < 6000:
+		tries += 1
+		var x := rng.randf_range(-225.0, 225.0)
+		var z := rng.randf_range(-225.0, 225.0)
+		if placed < 16:
+			# einige Steine rund ums Dorf, damit der Gott gleich etwas zum Werfen hat
+			var a := rng.randf() * TAU
+			var r := rng.randf_range(50.0, 75.0)
+			x = start2.x + cos(a) * r
+			z = start2.y + sin(a) * r
+		if not _land_ok(x, z, 1.0, 24.0, 0.3):
+			continue
+		var s := Stone.new()
+		s.name = "Stein"
+		add_child(s)
+		s.setup(self, rng.randf_range(0.55, 1.35), _rock_meshes[rng.randi() % _rock_meshes.size()])
+		s.global_position = Vector3(x, terrain.height_at(x, z), z)
+		s.rotation.y = rng.randf() * TAU
+		stones.append(s)
+		placed += 1
+
+
+# ====================================================================== Eingabe
+func ground_at_mouse(mp: Vector2) -> Variant:
+	var cam := rig.cam
+	return terrain.raycast(cam.project_ray_origin(mp), cam.project_ray_normal(mp))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := event as InputEventKey
+		match k.physical_keycode:
+			KEY_ESCAPE:
+				if not paused:
+					hud.toggle_pause()
+			KEY_H:
+				rig.center_on(village_center())
+			KEY_F1:
+				hud.toggle_help()
+			KEY_F5:
+				save_game()
+			KEY_F9:
+				reload_with_save()
+			KEY_F11:
+				var w := get_window()
+				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+
+func set_paused(p: bool) -> void:
+	paused = p
+	get_tree().paused = p
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if p else Input.MOUSE_MODE_HIDDEN
+	if hand:
+		hand.visible = not p
+
+
+# ====================================================================== Spielstand
+func save_game() -> void:
+	var d := {"version": 2, "res": Game.res.duplicate(), "faith": Game.faith, "hour": Game.hour, "day": Game.day,
+		"camera": {"focus": _v3(rig.focus), "yaw": rig.yaw, "dist": rig.target_dist}}
+	var bl := []
+	for b in buildings:
+		bl.append({"complete": b.complete, "progress": b.progress, "hp": b.hp})
+	d["buildings"] = bl
+	var vl := []
+	for u in units:
+		var pos: Vector3 = u.global_position
+		if u.vmode == Villager.V.HELD or u.vmode == Villager.V.FLYING:
+			pos.y = terrain.height_at(pos.x, pos.z)
+		vl.append({"role": u.role, "name": u.villager_name, "pos": _v3(pos), "home": buildings.find(u.home),
+			"carry": u.carry, "carry_type": u.carry_type, "sleeping": u.vmode == Villager.V.SLEEPING})
+	d["villagers"] = vl
+	var amounts := []
+	for r in resource_list:
+		amounts.append(r.amount)
+	d["resources"] = amounts
+	var deer := []
+	for a in animals:
+		if a.type == "reh" and not a.dead:
+			deer.append([a.global_position.x, a.global_position.z])
+	d["deer"] = deer
+	var sl := []
+	for s in stones:
+		if not s.sunk:
+			sl.append([s.global_position.x, s.global_position.z, s.size])
+	d["stones"] = sl
+	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
+	if f == null:
+		Game.notify("Speichern fehlgeschlagen!")
+		return
+	f.store_string(JSON.stringify(d))
+	Game.notify("Spiel gespeichert.")
+
+
+func reload_with_save() -> void:
+	if not Game.has_save():
+		Game.notify("Kein Spielstand vorhanden.")
+		return
+	Game.pending_load = true
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/world.tscn")
+
+
+func load_game() -> void:
+	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) != TYPE_DICTIONARY or int(d.get("version", 0)) != 2:
+		Game.notify("Spielstand passt nicht zu dieser Version.")
+		return
+	for k in d.res:
+		Game.res[k] = int(d.res[k])
+	Game.faith = float(d.faith)
+	Game.hour = float(d.hour)
+	Game.day = int(d.day)
+	Game.faith_changed.emit()
+	var bl: Array = d.buildings
+	for i in mini(bl.size(), buildings.size()):
+		var b: Building = buildings[i]
+		b.hp = float(bl[i].hp)
+		if not bool(bl[i].complete):
+			b.collapse(true)
+			b.progress = float(bl[i].progress)
+			b._update_construction()
+	for u in units:
+		u.queue_free()
+	units = []
+	for vd in d.villagers:
+		var hi := int(vd.home)
+		var home: Node3D = buildings[hi] if hi >= 0 and hi < buildings.size() else null
+		var pos := _a3(vd.pos)
+		pos.y = terrain.height_at(pos.x, pos.z)
+		var v := spawn_villager(str(vd.role), pos, home, str(vd.name))
+		v.carry = int(vd.carry)
+		v.carry_type = str(vd.carry_type)
+		v._update_carry()
+		if bool(vd.sleeping):
+			v.go_to_sleep()
+	var amounts: Array = d.resources
+	for i in mini(amounts.size(), resource_list.size()):
+		resource_list[i].set_amount(int(amounts[i]))
+	for a in animals.duplicate():
+		if a.type == "reh":
+			animals.erase(a)
+			a.queue_free()
+	for p in d.deer:
+		_spawn_deer(Vector3(p[0], 0, p[1]))
+	for s in stones:
+		s.queue_free()
+	stones = []
+	for sd in d.stones:
+		var s := Stone.new()
+		add_child(s)
+		s.setup(self, float(sd[2]), _rock_meshes[rng.randi() % _rock_meshes.size()])
+		s.global_position = Vector3(sd[0], terrain.height_at(sd[0], sd[1]), sd[1])
+		stones.append(s)
+	rig.center_on(_a3(d.camera.focus))
+	rig.yaw = float(d.camera.yaw)
+	rig.target_dist = float(d.camera.dist)
+	rig.dist = rig.target_dist
+	_obstacles_dirty = true
+	Game.resources_changed.emit()
+	Game.notify("Spielstand geladen.")
+
 func _setup_environment() -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
+	env_res = env
 	var sky := Sky.new()
 	var sm := ProceduralSkyMaterial.new()
 	sm.sky_top_color = Color(0.32, 0.47, 0.68)
@@ -159,6 +700,7 @@ func _setup_environment() -> void:
 	sm.sun_angle_max = 20.0
 	sm.sky_cover = null
 	sky.sky_material = sm
+	sky_mat = sm
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -188,6 +730,14 @@ func _setup_environment() -> void:
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 0.6
 	add_child(sun)
+
+	moon = DirectionalLight3D.new()
+	moon.name = "Mond"
+	moon.rotation_degrees = Vector3(-55.0, 40.0, 0.0)
+	moon.light_color = Color(0.55, 0.65, 1.0)
+	moon.light_energy = 0.0
+	moon.shadow_enabled = false
+	add_child(moon)
 
 
 func _setup_water() -> void:
@@ -221,6 +771,7 @@ func _setup_water() -> void:
 	add_child(water)
 
 
+
 func _land_ok(x: float, z: float, hmin: float, hmax: float, smax: float) -> bool:
 	if not terrain.in_bounds(x, z, 22.0):
 		return false
@@ -228,11 +779,13 @@ func _land_ok(x: float, z: float, hmin: float, hmax: float, smax: float) -> bool
 	return h >= hmin and h <= hmax and terrain.slope_at(x, z) <= smax
 
 
+
 func _far_from(p: Vector2, list: Array, d: float) -> bool:
 	for q in list:
 		if p.distance_squared_to(q) < d * d:
 			return false
 	return true
+
 
 
 func _spawn_nature() -> void:
@@ -257,17 +810,17 @@ func _spawn_nature() -> void:
 
 	# --- Bäume (Holz)
 	var tries := 0
-	while tree_pts.size() < 240 and tries < 12000:
+	while tree_pts.size() < 330 and tries < 20000:
 		tries += 1
-		var x := rng.randf_range(-205.0, 150.0)
-		var z := rng.randf_range(-205.0, 205.0)
+		var x := rng.randf_range(-228.0, 228.0)
+		var z := rng.randf_range(-228.0, 228.0)
 		var p2 := Vector2(x, z)
 		if not _land_ok(x, z, 2.6, 23.0, 0.3):
 			continue
 		var f := terrain.forest_value(x, z)
-		if f < 0.0 and rng.randf() > 0.04:
+		if f < -0.12 and rng.randf() > 0.05:
 			continue
-		if p2.distance_to(start2) < 33.0 or p2.distance_to(circle2) < 26.0:
+		if p2.distance_to(start2) < 50.0 or p2.distance_to(circle2) < 26.0:
 			continue
 		if not _far_from(p2, terrain.mine_spots, 20.0) or not _far_from(p2, tree_pts, 5.5):
 			continue
@@ -291,20 +844,19 @@ func _spawn_nature() -> void:
 		decorations.append(tr)
 
 	# --- Felsbrocken
-	_build_rock_assets()
 	var rock_pts: Array = []
 	tries = 0
 	while rock_pts.size() < 55 and tries < 4000:
 		tries += 1
-		var x := rng.randf_range(-210.0, 150.0)
-		var z := rng.randf_range(-210.0, 210.0)
+		var x := rng.randf_range(-228.0, 228.0)
+		var z := rng.randf_range(-228.0, 228.0)
 		var p2 := Vector2(x, z)
 		var h := terrain.height_at(x, z)
 		if not terrain.in_bounds(x, z, 22.0) or h < 0.6:
 			continue
 		var s := terrain.slope_at(x, z)
 		var want := s > 0.18 or (h < 2.4 and rng.randf() < 0.5) or rng.randf() < 0.12
-		if not want or p2.distance_to(start2) < 45.0 or not _far_from(p2, tree_pts, 4.0) or not _far_from(p2, terrain.mine_spots, 16.0):
+		if not want or p2.distance_to(start2) < 56.0 or not _far_from(p2, tree_pts, 4.0) or not _far_from(p2, terrain.mine_spots, 16.0):
 			continue
 		rock_pts.append(p2)
 		var size := rng.randf_range(0.7, 2.6)
@@ -339,10 +891,10 @@ func _spawn_nature() -> void:
 	tries = 0
 	while stream_pts.size() < 4 and tries < 3000:
 		tries += 1
-		var x := rng.randf_range(-150.0, 100.0)
-		var z := rng.randf_range(-170.0, 170.0)
+		var x := rng.randf_range(-220.0, 220.0)
+		var z := rng.randf_range(-220.0, 220.0)
 		var p2 := Vector2(x, z)
-		if not _land_ok(x, z, 2.4, 9.0, 0.12) or p2.distance_to(start2) < 48.0:
+		if not _land_ok(x, z, 2.4, 9.0, 0.12) or p2.distance_to(start2) < 60.0:
 			continue
 		if not _far_from(p2, tree_pts, 7.0) or not _far_from(p2, stream_pts, 45.0) or not _far_from(p2, rock_pts, 6.0):
 			continue
@@ -391,7 +943,7 @@ func _scatter_deco(path: String, fit: String, smin: float, smax: float, count: i
 		var d := rng.randf_range(2.5, near_d)
 		var x := base.x + cos(a) * d
 		var z := base.y + sin(a) * d
-		if not _land_ok(x, z, 2.4, 24.0, 0.35) or Vector2(x, z).distance_to(start2) < 38.0:
+		if not _land_ok(x, z, 2.4, 24.0, 0.35) or Vector2(x, z).distance_to(start2) < 50.0:
 			continue
 		var m := Game.make_model(path, fit, rng.randf_range(smin, smax), rng.randf() * 360.0, vis)
 		m.position = Vector3(x, terrain.height_at(x, z) + sink, z)
@@ -434,10 +986,10 @@ func _spawn_grass(tree_pts: Array) -> void:
 	mm.mesh = mesh
 	var xforms: Array = []
 	var tries := 0
-	while xforms.size() < 18000 and tries < 120000:
+	while xforms.size() < 20000 and tries < 120000:
 		tries += 1
-		var x := rng.randf_range(-200.0, 140.0)
-		var z := rng.randf_range(-200.0, 200.0)
+		var x := rng.randf_range(-225.0, 225.0)
+		var z := rng.randf_range(-225.0, 225.0)
 		var h := terrain.height_at(x, z)
 		if h < 2.3 or h > 20.0 or terrain.slope_at(x, z) > 0.22 or not terrain.in_bounds(x, z, 22.0):
 			continue
@@ -491,6 +1043,7 @@ func _build_rock_assets() -> void:
 		_rock_meshes.append(mesh)
 
 
+
 func _make_rock(size: Vector3, yaw: float, tall := false) -> Node3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _rock_meshes[rng.randi() % _rock_meshes.size()]
@@ -501,39 +1054,6 @@ func _make_rock(size: Vector3, yaw: float, tall := false) -> Node3D:
 	n.add_child(mi)
 	return n
 
-
-func _spawn_colony() -> void:
-	var p := terrain.start_pos
-	p.y = terrain.height_at(p.x, p.z)
-	var rh := spawn_building("rathaus", p, 0.0, true)
-	terrain.paint_dirt(p, 13.0, 1.0)
-	# Trampelpfad Richtung Strand
-	for i in 9:
-		var q := p + Vector3(6.0 + i * 4.0, 0, 9.0 + sin(i * 0.8) * 1.5)
-		terrain.paint_dirt(q, 2.6, 0.7)
-	var front := p + Vector3(-2.5, 0, rh.radius + 4.0)
-	var types := ["holzfaeller", "holzfaeller", "goldgraeber", "goldgraeber", "krieger", "jaeger"]
-	for i in types.size():
-		var q := front + Vector3((i / 2) * 2.4, 0, (i % 2) * 2.4)
-		q.y = terrain.height_at(q.x, q.z)
-		var u := spawn_unit(types[i], q)
-		u.rotation.y = 0.0
-
-
-func _spawn_animals() -> void:
-	var herds := 0
-	var tries := 0
-	while herds < 4 and tries < 2000:
-		tries += 1
-		var x := rng.randf_range(-170.0, 90.0)
-		var z := rng.randf_range(-170.0, 170.0)
-		if not _land_ok(x, z, 3.0, 18.0, 0.25):
-			continue
-		if Vector2(x, z).distance_to(Vector2(terrain.start_pos.x, terrain.start_pos.z)) < 70.0:
-			continue
-		herds += 1
-		for _k in rng.randi_range(2, 3):
-			_spawn_deer(Vector3(x + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)))
 
 
 func _spawn_deer(p: Vector3) -> void:
@@ -546,16 +1066,6 @@ func _spawn_deer(p: Vector3) -> void:
 
 
 # ====================================================================== Entitäten
-func spawn_unit(type: String, pos: Vector3) -> Unit:
-	var u := Unit.new()
-	u.name = Game.UNITS[type].name
-	add_child(u)
-	u.setup(self, type, pos)
-	units.append(u)
-	if hud:
-		hud.refresh_top()
-	return u
-
 
 func spawn_building(type: String, pos: Vector3, yaw: float, built: bool) -> Building:
 	var b := Building.new()
@@ -566,42 +1076,6 @@ func spawn_building(type: String, pos: Vector3, yaw: float, built: bool) -> Buil
 	_obstacles_dirty = true
 	return b
 
-
-func spawn_trained_unit(type: String, b: Building) -> void:
-	var dir := Vector3(sin(b.rotation.y), 0, cos(b.rotation.y))
-	var p := b.global_position + dir * (b.radius + 2.0) + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5))
-	p.y = terrain.height_at(p.x, p.z)
-	var u := spawn_unit(type, p)
-	u.rotation.y = b.rotation.y
-	if b.has_rally:
-		u.cmd_move(b.rally)
-	Game.notify("%s ist bereit." % u.display_name)
-
-
-func remove_building(b: Building) -> void:
-	buildings.erase(b)
-	selected.erase(b)
-	_obstacles_dirty = true
-	b.queue_free()
-	hud.on_selection_changed()
-
-
-func on_building_complete(_b: Building) -> void:
-	hud.on_selection_changed()
-	hud.refresh_top()
-
-
-func on_resource_depleted(r: ResourceNode) -> void:
-	resources.erase(r)
-	selected.erase(r)
-	_obstacles_dirty = true
-	if r.res_type == "gold":
-		Game.notify("Eine Goldmine ist erschöpft.")
-
-
-func on_animal_died(a: Animal) -> void:
-	animals.erase(a)
-	selected.erase(a)
 
 
 func obstacles() -> Array:
@@ -616,6 +1090,8 @@ func obstacles() -> Array:
 		_obstacles_dirty = false
 	return _obstacles
 
+
+## Leichtgewichtiger Hindernis-Wrapper für Deko-Objekte.
 
 ## Leichtgewichtiger Hindernis-Wrapper für Deko-Objekte.
 class _Blocker:
@@ -640,6 +1116,7 @@ func nearest_deposit(p: Vector3, rtype: String) -> Building:
 	return best
 
 
+
 func nearest_resource(p: Vector3, rtype: String, max_d: float) -> ResourceNode:
 	var best: ResourceNode = null
 	var bd := max_d * max_d
@@ -651,11 +1128,6 @@ func nearest_resource(p: Vector3, rtype: String, max_d: float) -> ResourceNode:
 				best = r
 	return best
 
-
-func shoot_arrow(from: Vector3, target: Node3D, on_hit: Callable) -> void:
-	var a: Node3D = load("res://scripts/arrow.gd").new()
-	add_child(a)
-	a.setup(from, target, on_hit)
 
 
 func nearest_prey(p: Vector3, max_d: float) -> Node3D:
@@ -671,77 +1143,12 @@ func nearest_prey(p: Vector3, max_d: float) -> Node3D:
 
 
 ## Knopf „Gold abbauen“ / „Holz fällen“ / „Jagen“: nächstes Ziel automatisch.
-func auto_work(kind: String) -> void:
-	var count := 0
-	for u in selected_units():
-		if kind == "jagen" and u.def.get("hunts", false):
-			var prey := nearest_prey(u.global_position, 200.0)
-			if prey:
-				u.cmd_attack(prey)
-				count += 1
-		elif u.def.gathers == kind:
-			var r := nearest_resource(u.global_position, kind, 250.0)
-			if r:
-				u.cmd_gather(r)
-				_flash_target(r)
-				count += 1
-	if count == 0:
-		Game.notify("Kein passendes Ziel in der Nähe.")
-	else:
-		Game.notify(_order_text(kind, count))
 
+func shoot_arrow(from: Vector3, target: Node3D, on_hit: Callable) -> void:
+	var a: Node3D = load("res://scripts/arrow.gd").new()
+	add_child(a)
+	a.setup(from, target, on_hit)
 
-func _order_text(kind: String, n: int) -> String:
-	var what: String = {"gold": "graben Gold", "holz": "fällen Holz", "jagen": "gehen jagen"}.get(kind, "arbeiten")
-	return "%d %s – alle %d s geht's zum Lager, dann weiter." % [n, what, int(Unit.WORK_TIME)] if kind != "jagen" else "%d %s – Beute kommt zum Rathaus, dann weiter." % [n, what]
-
-
-func _flash_target(t: Node3D) -> void:
-	if not is_instance_valid(t) or not t.has_method("set_selected"):
-		return
-	t.ring.visible = true
-	var tw := t.create_tween()
-	tw.tween_property(t.ring, "scale", Vector3(1.25, 1, 1.25), 0.15)
-	tw.tween_property(t.ring, "scale", Vector3.ONE, 0.15)
-	tw.tween_property(t.ring, "scale", Vector3(1.25, 1, 1.25), 0.15)
-	tw.tween_property(t.ring, "scale", Vector3.ONE, 0.15)
-	tw.tween_callback(func(): if is_instance_valid(t): t.ring.visible = t.selected)
-
-
-## Kann die aktuelle Auswahl mit diesem Ziel etwas anfangen?
-func action_for(target: Node3D) -> String:
-	if target == null:
-		return ""
-	var su := selected_units()
-	if su.is_empty():
-		return ""
-	match target.kind:
-		"resource":
-			for u in su:
-				if u.def.gathers == target.res_type:
-					return "Gold abbauen" if target.res_type == "gold" else "Holz fällen"
-		"animal":
-			if target.type == "reh" and not target.dead:
-				for u in su:
-					if u.def.get("hunts", false):
-						return "Jagen"
-		"building":
-			if not target.complete:
-				for u in su:
-					if u.def.can_build:
-						return "Weiterbauen"
-	return ""
-
-
-func population() -> int:
-	return units.size()
-
-
-func queued_population() -> int:
-	var n := 0
-	for b in buildings:
-		n += b.queue.size()
-	return n
 
 
 func make_ring(radius: float, color: Color, thickness := 0.1) -> MeshInstance3D:
@@ -756,6 +1163,7 @@ func make_ring(radius: float, color: Color, thickness := 0.1) -> MeshInstance3D:
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
 
 
 func float_text(pos: Vector3, text: String, color: Color) -> void:
@@ -776,404 +1184,6 @@ func float_text(pos: Vector3, text: String, color: Color) -> void:
 	tw.chain().tween_callback(l.queue_free)
 
 
-var _follow := ""
-
-
-func _process(delta: float) -> void:
-	if _follow == "":
-		_follow = Game.user_arg("--follow=")
-		if _follow == "":
-			_follow = "-"
-	if _follow != "-":
-		for u in units:
-			if u.type == _follow:
-				rig.focus = rig.focus.lerp(u.global_position, 0.2)
-				rig.target_dist = 26.0
-				break
-	# Rahmen beenden, falls die Maustaste über dem HUD losgelassen wurde
-	if dragging and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		dragging = false
-		hud.set_drag_rect(Rect2())
-		var mp := get_viewport().get_mouse_position()
-		if (mp - drag_start).length() >= 6.0:
-			_box_select(Rect2(drag_start, mp - drag_start).abs(), Input.is_key_pressed(KEY_SHIFT))
-	if move_marker.visible:
-		_marker_t -= delta
-		var s := 0.4 + _marker_t
-		move_marker.scale = Vector3(s, 1, s)
-		if _marker_t <= 0.0:
-			move_marker.visible = false
-	# Wild nachwachsen lassen
-	deer_timer += delta
-	if deer_timer > 45.0:
-		deer_timer = 0.0
-		var deer := 0
-		for a in animals:
-			if a.type == "reh":
-				deer += 1
-		if deer < 7:
-			for _i in 20:
-				var x := rng.randf_range(-170.0, 60.0)
-				var z := rng.randf_range(-170.0, 170.0)
-				if _land_ok(x, z, 3.0, 18.0, 0.25) and Vector2(x, z).distance_to(Vector2(terrain.start_pos.x, terrain.start_pos.z)) > 80.0:
-					_spawn_deer(Vector3(x, 0, z))
-					break
-
-
-# ====================================================================== Steuerung
-func ground_at_mouse(mp: Vector2) -> Variant:
-	var cam := rig.cam
-	return terrain.raycast(cam.project_ray_origin(mp), cam.project_ray_normal(mp))
-
-
-func pickables() -> Array:
-	var out: Array = []
-	for u in units:
-		if u.visible:
-			out.append(u)
-	out.append_array(animals.filter(func(a): return not a.dead))
-	out.append_array(buildings)
-	out.append_array(resources)
-	return out
-
-
-func pick_entity(mp: Vector2) -> Node3D:
-	var cam := rig.cam
-	var best: Node3D = null
-	var best_score := INF
-	var right := cam.global_basis.x
-	for e in pickables():
-		var pos: Vector3 = e.global_position
-		if cam.is_position_behind(pos):
-			continue
-		var b := cam.unproject_position(pos)
-		var t := cam.unproject_position(pos + Vector3.UP * e.pick_height)
-		var r := maxf((cam.unproject_position(pos + right * e.radius) - b).length(), 9.0)
-		var minx := minf(b.x, t.x) - r
-		var maxx := maxf(b.x, t.x) + r
-		var miny := minf(b.y, t.y) - r * 0.3
-		var maxy := maxf(b.y, t.y) + r * 0.4
-		if mp.x < minx or mp.x > maxx or mp.y < miny or mp.y > maxy:
-			continue
-		var prio := 0.0
-		match e.kind:
-			"unit": prio = 0.0
-			"animal": prio = 5.0
-			"building": prio = 20.0
-			"resource": prio = 30.0
-		var score: float = cam.global_position.distance_to(pos) + prio
-		if score < best_score:
-			best_score = score
-			best = e
-	return best
-
-
-func set_selection(list: Array) -> void:
-	for e in selected:
-		if is_instance_valid(e):
-			e.set_selected(false)
-	selected = []
-	for e in list:
-		if is_instance_valid(e) and not selected.has(e):
-			selected.append(e)
-			e.set_selected(true)
-	hud.on_selection_changed()
-
-
-func selected_units() -> Array:
-	return selected.filter(func(e): return is_instance_valid(e) and e.kind == "unit")
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if paused:
-		return
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				if build_type != "":
-					_try_place(mb.shift_pressed)
-				else:
-					dragging = true
-					drag_start = mb.position
-					if mb.double_click:
-						_select_same_type(mb.position)
-						dragging = false
-			elif dragging:
-				dragging = false
-				hud.set_drag_rect(Rect2())
-				if (mb.position - drag_start).length() < 6.0:
-					_click_select(mb.position, mb.shift_pressed)
-				else:
-					_box_select(Rect2(drag_start, mb.position - drag_start).abs(), mb.shift_pressed)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if build_type != "":
-				cancel_build()
-			else:
-				command_at(mb.position)
-	elif event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if dragging:
-			hud.set_drag_rect(Rect2(drag_start, mm.position - drag_start).abs())
-		if build_type != "":
-			_update_ghost(mm.position)
-		else:
-			var he := pick_entity(mm.position)
-			hud.set_hover(he, action_for(he))
-			Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if action_for(he) != "" else Input.CURSOR_ARROW)
-	elif event is InputEventKey and event.pressed and not event.echo:
-		var k := event as InputEventKey
-		match k.physical_keycode:
-			KEY_ESCAPE:
-				if build_type != "":
-					cancel_build()
-				elif selected.size() > 0:
-					set_selection([])
-				else:
-					hud.toggle_pause()
-			KEY_R:
-				if build_type != "":
-					ghost_yaw += PI * 0.25
-					_update_ghost(get_viewport().get_mouse_position())
-			KEY_H:
-				for b in buildings:
-					if b.type == "rathaus":
-						rig.center_on(b.global_position)
-						break
-			KEY_F1:
-				hud.toggle_help()
-			KEY_F5:
-				save_game()
-			KEY_F9:
-				reload_with_save()
-			KEY_F11:
-				var w := get_window()
-				w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else Window.MODE_FULLSCREEN
-
-
-func _click_select(mp: Vector2, add: bool) -> void:
-	var e := pick_entity(mp)
-	if e != null and action_for(e) != "":
-		command_target(e, ground_at_mouse(mp))
-		return
-	if e == null:
-		if not add:
-			set_selection([])
-		return
-	if add and e.kind == "unit":
-		var list := selected_units()
-		if list.has(e):
-			list.erase(e)
-		else:
-			list.append(e)
-		set_selection(list)
-	else:
-		set_selection([e])
-
-
-func _select_same_type(mp: Vector2) -> void:
-	var e := pick_entity(mp)
-	if e == null or e.kind != "unit":
-		return
-	var vs := get_viewport().get_visible_rect()
-	var list: Array = []
-	for u in units:
-		if u.visible and u.type == e.type and not rig.cam.is_position_behind(u.global_position) and vs.has_point(rig.cam.unproject_position(u.global_position)):
-			list.append(u)
-	set_selection(list)
-
-
-func _box_select(r: Rect2, add: bool) -> void:
-	var list: Array = selected_units() if add else []
-	for u in units:
-		if not u.visible or rig.cam.is_position_behind(u.global_position):
-			continue
-		if r.has_point(rig.cam.unproject_position(u.global_position + Vector3.UP * 0.9)) and not list.has(u):
-			list.append(u)
-	set_selection(list)
-
-
-func command_at(mp: Vector2) -> void:
-	var target := pick_entity(mp)
-	var gp = ground_at_mouse(mp)
-	command_target(target, gp)
-
-
-func command_target(target: Node3D, gp) -> void:
-	var su := selected_units()
-	if su.is_empty():
-		# Sammelpunkt für ausgewähltes Gebäude
-		if selected.size() == 1 and selected[0].kind == "building" and gp != null:
-			selected[0].rally = gp
-			selected[0].has_rally = true
-			_show_marker(gp)
-			Game.notify("Sammelpunkt gesetzt.")
-		return
-	var movers: Array = []
-	if target != null and target.kind == "resource":
-		for u in su:
-			if not u.cmd_gather(target):
-				movers.append(u)
-		if movers.size() == su.size():
-			Game.notify("Diese Einheit kann hier nicht arbeiten.")
-		else:
-			_flash_target(target)
-			Game.notify(_order_text(target.res_type, su.size() - movers.size()))
-	elif target != null and target.kind == "building":
-		for u in su:
-			if not target.complete:
-				if not u.cmd_build(target):
-					movers.append(u)
-			elif u.carry > 0 and u.carry_type in target.def.get("deposit", []):
-				u.cmd_return()
-			else:
-				movers.append(u)
-	elif target != null and target.kind == "animal" and target.type == "reh":
-		var n := 0
-		for u in su:
-			if u.cmd_attack(target):
-				n += 1
-			else:
-				movers.append(u)
-		if n > 0:
-			_flash_target(target)
-			Game.notify(_order_text("jagen", n))
-	else:
-		movers = su
-	if movers.is_empty() or gp == null:
-		if gp != null:
-			_show_marker(gp)
-		return
-	var n := movers.size()
-	var cols := int(ceil(sqrt(n)))
-	var sp := 2.2
-	for i in n:
-		var cx: float = float(i % cols) - (cols - 1) * 0.5
-		var cz: float = float(i / cols) - (ceilf(float(n) / cols) - 1.0) * 0.5
-		var p: Vector3 = gp + Vector3(cx * sp, 0, cz * sp)
-		p.y = terrain.height_at(p.x, p.z)
-		movers[i].cmd_move(p)
-	_show_marker(gp)
-
-
-func _show_marker(p: Vector3) -> void:
-	move_marker.global_position = p + Vector3.UP * 0.15
-	move_marker.visible = true
-	_marker_t = 0.6
-
-
-func stop_selected() -> void:
-	for u in selected_units():
-		u.cmd_stop()
-
-
-# ---------------------------------------------------------------------- Bauen
-func start_build(type: String) -> void:
-	cancel_build()
-	var d: Dictionary = Game.BUILDINGS[type]
-	if not Game.can_afford(d.cost):
-		Game.pay(d.cost)  # zeigt die fehlenden Rohstoffe an
-		return
-	build_type = type
-	ghost = Game.make_model(d.model, "xz", d.fit, d.yaw)
-	ghost_mat = ShaderMaterial.new()
-	ghost_mat.shader = _ghost_shader
-	for mi in Game.model_meshes(ghost):
-		mi.material_override = ghost_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var r := make_ring(d.radius + 1.2, Color(1, 1, 1, 0.8), 0.05)
-	r.position.y = 0.3
-	ghost.add_child(r)
-	add_child(ghost)
-	_update_ghost(get_viewport().get_mouse_position())
-	Game.notify("%s platzieren – Linksklick bauen, R drehen, Rechtsklick abbrechen" % d.name)
-
-
-func cancel_build() -> void:
-	if ghost:
-		ghost.queue_free()
-		ghost = null
-	build_type = ""
-
-
-func _update_ghost(mp: Vector2) -> void:
-	if ghost == null:
-		return
-	var gp = ground_at_mouse(mp)
-	if gp == null:
-		ghost.visible = false
-		ghost_ok = false
-		return
-	ghost.visible = true
-	ghost.global_position = gp
-	ghost.rotation.y = ghost_yaw
-	ghost_reason = _placement_problem(build_type, gp)
-	ghost_ok = ghost_reason == ""
-	ghost_mat.set_shader_parameter("col", Color(0.35, 1.0, 0.45, 0.45) if ghost_ok else Color(1.0, 0.3, 0.25, 0.45))
-	hud.set_hint(ghost_reason if not ghost_ok else "Linksklick: bauen  (Shift: mehrere)   R: drehen   Rechtsklick: abbrechen")
-
-
-func _placement_problem(type: String, p: Vector3) -> String:
-	var r: float = Game.BUILDINGS[type].radius
-	if not terrain.in_bounds(p.x, p.z, 30.0):
-		return "Zu nah am Kartenrand"
-	var hmin := INF
-	var hmax := -INF
-	for i in 12:
-		var a := TAU * i / 12.0
-		for rr in [r * 0.5, r]:
-			var h := terrain.height_at(p.x + cos(a) * rr, p.z + sin(a) * rr)
-			hmin = minf(hmin, h)
-			hmax = maxf(hmax, h)
-	if hmin < 0.9:
-		return "Zu nah am Wasser"
-	if hmax - hmin > 3.2:
-		return "Gelände zu steil"
-	for b in buildings:
-		if Vector2(b.global_position.x - p.x, b.global_position.z - p.z).length() < b.radius + r + Game.BUILDING_GAP:
-			return "Zu nah an einem Gebäude – %d m Abstand lassen, damit Einheiten durchkommen" % int(Game.BUILDING_GAP)
-	for res in resources:
-		if Vector2(res.global_position.x - p.x, res.global_position.z - p.z).length() < res.radius + r * 0.85:
-			return "Bäume oder Mine im Weg"
-	for bl in blockers:
-		if Vector2(bl.global_position.x - p.x, bl.global_position.z - p.z).length() < float(bl.get_meta("radius", 1.0)) + r:
-			return "Hindernis im Weg"
-	return ""
-
-
-func _try_place(keep: bool) -> void:
-	if ghost == null or not ghost.visible:
-		return
-	if not ghost_ok:
-		Game.notify(ghost_reason)
-		return
-	var d: Dictionary = Game.BUILDINGS[build_type]
-	if not Game.pay(d.cost):
-		cancel_build()
-		return
-	var p := ghost.global_position
-	# Baugrund einebnen
-	var avg := 0.0
-	for i in 8:
-		var a := TAU * i / 8.0
-		avg += terrain.height_at(p.x + cos(a) * d.radius * 0.6, p.z + sin(a) * d.radius * 0.6)
-	avg = (avg / 8.0 + terrain.height_at(p.x, p.z)) * 0.5
-	terrain.flatten(p, d.radius + 1.0, avg)
-	terrain.paint_dirt(p, d.radius + 3.5, 1.0)
-	_resnap(p, d.radius + 10.0)
-	p.y = avg
-	var b := spawn_building(build_type, p, ghost_yaw, false)
-	b.ground_h = avg
-	var builders := selected_units().filter(func(u): return u.def.can_build)
-	for u in builders:
-		u.cmd_build(b)
-	if builders.is_empty():
-		Game.notify("Baustelle angelegt – schicke Arbeiter hin (Rechtsklick).")
-	if not (keep and Game.can_afford(d.cost)):
-		cancel_build()
-		hud.set_hint("")
-	hud.on_selection_changed()
-
 
 func _resnap(p: Vector3, r: float) -> void:
 	for n in decorations + units + animals:
@@ -1187,151 +1197,53 @@ func _resnap(p: Vector3, r: float) -> void:
 
 
 # ====================================================================== Spielstand
+
 func _v3(v: Vector3) -> Array:
 	return [v.x, v.y, v.z]
+
 
 
 func _a3(a: Array) -> Vector3:
 	return Vector3(a[0], a[1], a[2])
 
 
-func save_game() -> void:
-	var d := {"version": 1, "res": Game.res.duplicate(),
-		"camera": {"focus": _v3(rig.focus), "yaw": rig.yaw, "dist": rig.target_dist}}
-	var bl := []
-	for b in buildings:
-		bl.append({"type": b.type, "pos": _v3(b.global_position), "yaw": b.rotation.y, "complete": b.complete,
-			"progress": b.progress, "queue": b.queue.duplicate(), "train": b.train_progress,
-			"rally": _v3(b.rally), "has_rally": b.has_rally, "ground_h": b.ground_h})
-	d["buildings"] = bl
-	var ul := []
-	for u in units:
-		var job := ""
-		var target = null
-		if u.hunting:
-			job = "hunt"
-		elif u.state in [Unit.S.TO_RESOURCE, Unit.S.GATHER, Unit.S.IN_MINE, Unit.S.TO_DEPOSIT] and u.last_resource != null and is_instance_valid(u.last_resource):
-			job = "gather"
-			target = resource_list.find(u.last_resource)
-		elif u.state in [Unit.S.TO_BUILD, Unit.S.BUILD] and is_instance_valid(u.target_node):
-			job = "build"
-			target = buildings.find(u.target_node)
-		elif u.state == Unit.S.MOVE:
-			job = "move"
-			target = _v3(u.target_pos)
-		var pos: Vector3 = u.global_position
-		if u.state == Unit.S.IN_MINE and is_instance_valid(u.target_node):
-			pos = u.target_node.global_position + (pos - u.target_node.global_position).normalized() * (u.target_node.radius + 1.0)
-		ul.append({"type": u.type, "pos": _v3(pos), "rot": u.rotation.y, "hp": u.hp,
-			"carry": u.carry, "carry_type": u.carry_type, "job": job, "target": target})
-	d["units"] = ul
-	var amounts := []
-	for r in resource_list:
-		amounts.append(r.amount)
-	d["resources"] = amounts
-	var deer := []
-	for a in animals:
-		if a.type == "reh" and not a.dead:
-			deer.append([a.global_position.x, a.global_position.z])
-	d["deer"] = deer
-	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.WRITE)
-	if f == null:
-		Game.notify("Speichern fehlgeschlagen!")
-		return
-	f.store_string(JSON.stringify(d))
-	Game.notify("Spiel gespeichert.")
+# Platzhalter für Gebäudefunktionen aus dem Aufbau-Modus (in der Göttersimulation ungenutzt)
+func queued_population() -> int:
+	return 0
 
 
-func reload_with_save() -> void:
-	if not Game.has_save():
-		Game.notify("Kein Spielstand vorhanden.")
-		return
-	Game.pending_load = true
-	get_tree().paused = false
-	get_tree().change_scene_to_file("res://scenes/world.tscn")
+func remove_building(_b: Node3D) -> void:
+	pass
 
 
-func load_game() -> void:
-	var f := FileAccess.open(Game.SAVE_PATH, FileAccess.READ)
-	if f == null:
-		return
-	var d = JSON.parse_string(f.get_as_text())
-	if typeof(d) != TYPE_DICTIONARY:
-		Game.notify("Spielstand ist beschädigt.")
-		return
-	# Startkolonie entfernen
-	for u in units:
-		u.queue_free()
-	units = []
-	for b in buildings:
-		b.queue_free()
-	buildings = []
-	Game.pop_cap = 0
-	for k in d.res:
-		Game.res[k] = int(d.res[k])
-	# Gelände wie beim Bauen einebnen (einmal neu aufbauen)
-	for bd in d.buildings:
-		if bd.ground_h != null:
-			var r: float = Game.BUILDINGS[bd.type].radius
-			terrain.flatten(_a3(bd.pos), r + 1.0, float(bd.ground_h), false)
-			terrain.paint_dirt(_a3(bd.pos), r + 3.5, 1.0)
-	terrain.rebuild()
-	_resnap(terrain.start_pos, 1000.0)
-	for bd in d.buildings:
-		var b := spawn_building(bd.type, _a3(bd.pos), float(bd.yaw), bool(bd.complete))
-		b.ground_h = bd.ground_h
-		if not b.complete:
-			b.progress = float(bd.progress)
-			b._update_construction()
-		for q in bd.queue:
-			b.queue.append(str(q))
-		b.train_progress = float(bd.train)
-		b.rally = _a3(bd.rally)
-		b.has_rally = bool(bd.has_rally)
-	var amounts: Array = d.resources
-	for i in mini(amounts.size(), resource_list.size()):
-		resource_list[i].set_amount(int(amounts[i]))
-	for a in animals.duplicate():
-		if a.type == "reh":
-			animals.erase(a)
-			a.queue_free()
-	for p in d.deer:
-		_spawn_deer(Vector3(p[0], 0, p[1]))
-	for ud in d.units:
-		var pos := _a3(ud.pos)
-		pos.y = terrain.height_at(pos.x, pos.z)
-		var u := spawn_unit(ud.type, pos)
-		u.rotation.y = float(ud.rot)
-		u.hp = int(ud.hp)
-		u.carry = int(ud.carry)
-		u.carry_type = str(ud.carry_type)
-		u._update_carry()
-		match str(ud.job):
-			"hunt":
-				u.hunting = true
-				if u.carry > 0:
-					u.state = Unit.S.TO_DEPOSIT
-				else:
-					u._find_new_prey()
-			"gather":
-				var idx := int(ud.target)
-				if idx >= 0 and idx < resource_list.size():
-					var keep := u.carry
-					u.cmd_gather(resource_list[idx])
-					u.carry = keep
-					u._update_carry()
-					if u.carry > 0:
-						u.state = Unit.S.TO_DEPOSIT
-			"build":
-				var bi := int(ud.target)
-				if bi >= 0 and bi < buildings.size():
-					u.cmd_build(buildings[bi])
-			"move":
-				u.cmd_move(_a3(ud.target))
-	rig.center_on(_a3(d.camera.focus))
-	rig.yaw = float(d.camera.yaw)
-	rig.target_dist = float(d.camera.dist)
-	rig.dist = rig.target_dist
-	_obstacles_dirty = true
-	Game.resources_changed.emit()
-	Game.notify("Spielstand geladen.")
+func spawn_trained_unit(_type: String, _b: Node3D) -> void:
+	pass
+
+
+
+## Testablauf (nur mit --handtest): Dorfbewohner greifen und werfen, Stein auf ein Gebäude.
+func _hand_test() -> void:
+	await get_tree().create_timer(0.5).timeout
+	var v: Villager = units[0]
+	var sp := rig.cam.unproject_position(v.global_position + Vector3.UP * 1.2)
+	get_viewport().warp_mouse(sp)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	hand._grab(v)
+	print("TEST gegriffen: ", v.villager_name, " glaube=", Game.faith)
+	await get_tree().create_timer(2.0).timeout
+	var e: Node3D = hand.held
+	hand.held = null
+	e.release(Vector3(14, 9, -6))
+	on_throw(e, Vector3.ZERO)
+	print("TEST geworfen, glaube=", Game.faith)
+	await get_tree().create_timer(0.5).timeout
+	# Stein auf die Schmiede
+	var target: Building = buildings[7]
+	var s: Stone = stones[0]
+	s.global_position = target.global_position + Vector3(-14, 6, 0)
+	s.size = 1.3
+	s.mass = 2.2
+	s.release(Vector3(26, 2, 0))
+	await get_tree().create_timer(3.0).timeout
+	print("TEST Gebaeude ", target.display_name, " hp=", target.hp, " intakt=", target.complete, " glaube=", Game.faith, " v.mode=", v.vmode)

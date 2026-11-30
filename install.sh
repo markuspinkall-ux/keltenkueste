@@ -1,5 +1,5 @@
 #!/bin/sh
-# Keltenküste – Installation per Terminal (ohne sudo, für den aktuellen Benutzer):
+# Celtic Gods – Installation per Terminal (ohne sudo, für den aktuellen Benutzer):
 #   curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh
 # Deinstallation:
 #   curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh -s -- --uninstall
@@ -10,15 +10,19 @@ GODOT_URL="${GODOT_URL:-https://github.com/godotengine/godot/releases/download/$
 SRC_URL="${SRC_URL:-https://github.com/markuspinkall-ux/keltenkueste/archive/refs/heads/main.tar.gz}"
 
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
-DIR="$DATA/keltenkueste"
+DIR="$DATA/celtic-gods"
 BIN="$HOME/.local/bin"
 APPS="$DATA/applications"
 ICONS="$DATA/icons/hicolor/256x256/apps"
 
+# Alte Installation unter dem früheren Namen „Keltenküste“ entfernen
+rm -rf "$DATA/keltenkueste"
+rm -f "$BIN/keltenkueste" "$APPS/keltenkueste.desktop" "$ICONS/keltenkueste.png"
+
 if [ "$1" = "--uninstall" ]; then
   rm -rf "$DIR"
-  rm -f "$BIN/keltenkueste" "$APPS/keltenkueste.desktop" "$ICONS/keltenkueste.png"
-  echo "Keltenküste wurde entfernt."
+  rm -f "$BIN/celtic-gods" "$APPS/celtic-gods.desktop" "$ICONS/celtic-gods.png"
+  echo "Celtic Gods wurde entfernt."
   exit 0
 fi
 
@@ -55,26 +59,26 @@ echo "==> Bereite 3D-Modelle und Texturen auf (einmalig, 1–3 Minuten) …"
 "$DIR/godot" --headless --path "$DIR/spiel" --import >"$DIR/import.log" 2>&1 || {
   echo "Aufbereitung fehlgeschlagen, siehe $DIR/import.log"; exit 1; }
 
-cat > "$BIN/keltenkueste" <<EOS
+cat > "$BIN/celtic-gods" <<EOS
 #!/bin/sh
 exec "$DIR/godot" --path "$DIR/spiel" "\$@"
 EOS
-chmod +x "$BIN/keltenkueste"
+chmod +x "$BIN/celtic-gods"
 
-cp "$DIR/spiel/icon.png" "$ICONS/keltenkueste.png"
-cat > "$APPS/keltenkueste.desktop" <<EOS
+cp "$DIR/spiel/icon.png" "$ICONS/celtic-gods.png"
+cat > "$APPS/celtic-gods.desktop" <<EOS
 [Desktop Entry]
 Type=Application
-Name=Keltenküste
-GenericName=Echtzeit-Aufbaustrategie
-Comment=Gründe eine Kolonie an der keltischen Küste
-Exec=$BIN/keltenkueste
-Icon=keltenkueste
+Name=Celtic Gods
+GenericName=Göttersimulation
+Comment=Sei der Gott eines keltischen Inselvolkes
+Exec=$BIN/celtic-gods
+Icon=celtic-gods
 Terminal=false
 Categories=Game;StrategyGame;
 EOS
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 
 echo ""
-echo "Fertig! Keltenküste starten über das Startmenü oder im Terminal mit:  keltenkueste"
-case ":$PATH:" in *":$BIN:"*) ;; *) echo "(Hinweis: $BIN ist nicht im PATH – sonst direkt: $BIN/keltenkueste)";; esac
+echo "Fertig! Celtic Gods starten über das Startmenü oder im Terminal mit:  celtic-gods"
+case ":$PATH:" in *":$BIN:"*) ;; *) echo "(Hinweis: $BIN ist nicht im PATH – sonst direkt: $BIN/celtic-gods)";; esac

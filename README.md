@@ -1,7 +1,15 @@
-# Keltenküste
+# Celtic Gods
 
-Echtzeit-Aufbaustrategie (Prototyp, Godot 4.5): Gründe an einer keltischen Küste eine Kolonie –
-Holz fällen, Gold fördern, Wild jagen, Fachwerkhäuser, Gehöft, Sägewerk und Waffenschmiede bauen.
+Keltische Göttersimulation (Prototyp, Godot 4.5) im Geist von *Black & White*:
+Du bist der Gott eines keltischen Inselvolkes. Das Dorf steht schon, die Dorfbewohner
+leben ihren eigenen Tagesablauf – und deine Hand greift ein.
+
+- Inselwelt mit Startinsel, Dorf, Wäldern, Goldminen, Steinkreis und Wild
+- Dorfbewohner mit Tagesablauf: Arbeit, Mittag und Abend am Lagerfeuer, Schlaf
+- Tag und Nacht
+- Gotteshand: Dorfbewohner und Steine aufheben, absetzen und werfen
+- Steine zerstören Gebäude, die Handwerker bauen sie wieder auf
+- Glaube: Start 70 %, höchstens 100 % – steigt durch Machtdemonstrationen
 
 ## Installation (jede x86_64-Linux-Distribution, ohne sudo)
 
@@ -9,8 +17,7 @@ Holz fällen, Gold fördern, Wild jagen, Fachwerkhäuser, Gehöft, Sägewerk und
 curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh
 ```
 
-Lädt die Spieldaten und die Godot-4.5.1-Laufzeit, installiert nach `~/.local/share/keltenkueste`,
-legt einen Startmenü-Eintrag und den Befehl `keltenkueste` an. Erneut ausführen = aktualisieren.
+Starten über das Startmenü oder mit `celtic-gods`. Erneut ausführen = aktualisieren.
 
 Deinstallieren:
 
@@ -18,11 +25,8 @@ Deinstallieren:
 curl -fsSL https://raw.githubusercontent.com/markuspinkall-ux/keltenkueste/main/install.sh | sh -s -- --uninstall
 ```
 
-## RPM selbst bauen
-
-Godot 4.5.1 mit Export-Templates, dann `./packaging/build.sh` → `build/keltenkueste-*.rpm`.
-
 ## Steuerung
 
-WASD/Bildschirmrand: Kamera · Mausrad: Zoom · Q/E: drehen · Linksklick/Rahmen: auswählen ·
-Rechtsklick: laufen, arbeiten, bauen, jagen · F1: Hilfe
+Klick: aufheben · Taste halten, Maus schwingen, loslassen: werfen · Rechtsklick: absetzen ·
+Land greifen und ziehen: Ansicht bewegen · WASD: Kamera · Mausrad: Zoom · Q/E: drehen ·
+H: Dorf · F5/F9: Speichern/Laden · F11: Vollbild · F1: Hilfe

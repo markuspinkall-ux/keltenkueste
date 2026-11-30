@@ -1,12 +1,12 @@
 ; Engine configuration file.
-; Keltenküste – Prototyp
+; Celtic Gods – Prototyp
 
 config_version=5
 
 [application]
 
-config/name="Keltenküste"
-config/description="Keltische Küstenkolonie – Echtzeit-Aufbaustrategie (Prototyp)"
+config/name="Celtic Gods"
+config/description="Celtic Gods – keltische Göttersimulation (Prototyp)"
 config/version="0.1.0"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.5", "Forward Plus")

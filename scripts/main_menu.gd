@@ -31,7 +31,7 @@ func _ready() -> void:
 	center.add_child(vb)
 
 	var title := Label.new()
-	title.text = "Keltenküste"
+	title.text = "Celtic Gods"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 84)
 	title.add_theme_color_override("font_color", Color(0.98, 0.88, 0.6))
@@ -39,7 +39,7 @@ func _ready() -> void:
 	title.add_theme_constant_override("outline_size", 16)
 	vb.add_child(title)
 	var sub := Label.new()
-	sub.text = "Gründe eine Kolonie an der keltischen Küste  •  Prototyp 0.1"
+	sub.text = "Eine keltische Göttersimulation  •  Prototyp 0.2"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85))
@@ -53,7 +53,7 @@ func _ready() -> void:
 	menu_box = VBoxContainer.new()
 	menu_box.add_theme_constant_override("separation", 12)
 	vb.add_child(menu_box)
-	var entries := [["Neue Kolonie gründen", _start]]
+	var entries := [["Neues Spiel", _start]]
 	if Game.has_save():
 		entries.append(["Spiel laden", func(): Game.pending_load = true; _start()])
 	entries.append_array([["Steuerung", _toggle_help], ["Beenden", func(): get_tree().quit()]])
@@ -89,7 +89,7 @@ func _ready() -> void:
 	vb.add_child(status)
 
 	var foot := Label.new()
-	foot.text = "Prototyp 0.1   •   Engine: Godot 4.5"
+	foot.text = "Prototyp 0.2   •   Engine: Godot 4.5"
 	foot.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	foot.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	foot.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -147,7 +147,7 @@ func _process(_d: float) -> void:
 	bar.value = 100.0 * done / Game.MODEL_PATHS.size()
 	if done == Game.MODEL_PATHS.size():
 		loading = false
-		status.text = "Erschaffe die Küste …"
+		status.text = "Erschaffe die Inseln …"
 		await get_tree().process_frame
 		await get_tree().process_frame
 		get_tree().change_scene_to_file("res://scenes/world.tscn")

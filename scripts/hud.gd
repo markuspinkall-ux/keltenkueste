@@ -1,6 +1,6 @@
 extends CanvasLayer
-## Benutzeroberfläche: Rohstoffleiste, Auswahlfeld mit Aktionen, Minimap,
-## Meldungen, Auswahlrahmen, Pause- und Hilfemenü.
+## Oberfläche von Celtic Gods: Glaube, Tageszeit, Vorräte des Dorfes, Minimap,
+## Info zu dem, was unter der Gotteshand liegt, Meldungen, Pause- und Hilfemenü.
 
 const PANEL_BG := Color(0.13, 0.1, 0.07, 0.97)
 const BORDER := Color(0.66, 0.5, 0.25)
@@ -8,21 +8,21 @@ const TEXT := Color(0.95, 0.9, 0.78)
 
 var world: Node
 var res_labels := {}
+var faith_bar: ProgressBar
+var faith_label: Label
+var time_label: Label
 var pop_label: Label
-var sel_title: Label
-var sel_info: Label
-var actions: GridContainer
+var info_panel: PanelContainer
+var info_title: Label
+var info_text: Label
 var msg_label: Label
 var hint_label: Label
-var hover_label: Label
-var drag_box: Panel
 var pause_panel: Control
 var help_panel: Control
 var minimap: Control
-var bottom: PanelContainer
 var _msg_t := 0.0
 var _refresh_t := 0.0
-var _action_sig := ""
+var _focus: Node3D = null
 
 
 func setup(w: Node) -> void:
@@ -38,16 +38,48 @@ func setup(w: Node) -> void:
 	var top := PanelContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	top.custom_minimum_size.y = 32
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.add_theme_stylebox_override("panel", _box(PANEL_BG, 0, 0, 2, 0))
 	root.add_child(top)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 28)
+	hb.add_theme_constant_override("separation", 22)
 	top.add_child(hb)
 	var title := Label.new()
-	title.text = "  Keltenküste"
+	title.text = "  Celtic Gods"
 	title.add_theme_font_size_override("font_size", 15)
 	title.add_theme_color_override("font_color", BORDER.lightened(0.3))
 	hb.add_child(title)
+	var fl := Label.new()
+	fl.text = "Glaube"
+	fl.add_theme_font_size_override("font_size", 14)
+	hb.add_child(fl)
+	faith_bar = ProgressBar.new()
+	faith_bar.min_value = 0
+	faith_bar.max_value = Game.FAITH_MAX
+	faith_bar.show_percentage = false
+	faith_bar.custom_minimum_size = Vector2(170, 16)
+	faith_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.08, 0.06, 0.04)
+	bg.border_color = BORDER
+	bg.set_border_width_all(1)
+	bg.set_corner_radius_all(3)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.95, 0.75, 0.25)
+	fill.set_corner_radius_all(3)
+	faith_bar.add_theme_stylebox_override("background", bg)
+	faith_bar.add_theme_stylebox_override("fill", fill)
+	hb.add_child(faith_bar)
+	faith_label = Label.new()
+	faith_label.add_theme_font_size_override("font_size", 14)
+	faith_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.5))
+	hb.add_child(faith_label)
+	time_label = Label.new()
+	time_label.add_theme_font_size_override("font_size", 14)
+	hb.add_child(time_label)
+	pop_label = Label.new()
+	pop_label.add_theme_font_size_override("font_size", 14)
+	hb.add_child(pop_label)
 	for r in ["holz", "gold", "nahrung"]:
 		var box := HBoxContainer.new()
 		var sw := ColorRect.new()
@@ -56,13 +88,10 @@ func setup(w: Node) -> void:
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		box.add_child(sw)
 		var l := Label.new()
-		l.add_theme_font_size_override("font_size", 14)
+		l.add_theme_font_size_override("font_size", 13)
 		box.add_child(l)
 		hb.add_child(box)
 		res_labels[r] = l
-	pop_label = Label.new()
-	pop_label.add_theme_font_size_override("font_size", 14)
-	hb.add_child(pop_label)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(spacer)
@@ -75,7 +104,7 @@ func setup(w: Node) -> void:
 	menu_btn.pressed.connect(toggle_pause)
 	hb.add_child(menu_btn)
 
-	# --- Minimap (frei, ohne Hintergrund)
+	# --- Minimap (frei)
 	minimap = load("res://scripts/minimap.gd").new()
 	root.add_child(minimap)
 	minimap.setup(world)
@@ -85,45 +114,33 @@ func setup(w: Node) -> void:
 	minimap.offset_top = -146
 	minimap.offset_bottom = -10
 
-	# --- Auswahlfeld (nur sichtbar, wenn etwas ausgewählt ist)
-	bottom = PanelContainer.new()
-	bottom.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bottom.grow_horizontal = Control.GROW_DIRECTION_END
-	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.offset_left = 158
-	bottom.offset_bottom = -10
-	var bs := _box(PANEL_BG, 2, 2, 2, 2)
-	bs.set_corner_radius_all(6)
-	bottom.add_theme_stylebox_override("panel", bs)
-	root.add_child(bottom)
-	var bh := HBoxContainer.new()
-	bh.add_theme_constant_override("separation", 14)
-	bottom.add_child(bh)
+	# --- Info zu dem, was unter der Hand liegt
+	info_panel = PanelContainer.new()
+	info_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	info_panel.grow_horizontal = Control.GROW_DIRECTION_END
+	info_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	info_panel.offset_left = 158
+	info_panel.offset_bottom = -10
+	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ps := _box(PANEL_BG, 2, 2, 2, 2)
+	ps.set_corner_radius_all(6)
+	info_panel.add_theme_stylebox_override("panel", ps)
+	info_panel.visible = false
+	root.add_child(info_panel)
+	var iv := VBoxContainer.new()
+	iv.custom_minimum_size.x = 260
+	info_panel.add_child(iv)
+	info_title = Label.new()
+	info_title.add_theme_font_size_override("font_size", 16)
+	info_title.add_theme_color_override("font_color", BORDER.lightened(0.35))
+	iv.add_child(info_title)
+	info_text = Label.new()
+	info_text.add_theme_font_size_override("font_size", 12)
+	info_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_text.custom_minimum_size.x = 260
+	iv.add_child(info_text)
 
-	var info := VBoxContainer.new()
-	info.custom_minimum_size.x = 300
-	bh.add_child(info)
-	sel_title = Label.new()
-	sel_title.add_theme_font_size_override("font_size", 16)
-	sel_title.add_theme_color_override("font_color", BORDER.lightened(0.35))
-	info.add_child(sel_title)
-	sel_info = Label.new()
-	sel_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sel_info.custom_minimum_size.x = 300
-	sel_info.add_theme_font_size_override("font_size", 12)
-	info.add_child(sel_info)
-
-	var sep := VSeparator.new()
-	bh.add_child(sep)
-	var act_box := VBoxContainer.new()
-	bh.add_child(act_box)
-	actions = GridContainer.new()
-	actions.columns = 5
-	actions.add_theme_constant_override("h_separation", 5)
-	actions.add_theme_constant_override("v_separation", 5)
-	act_box.add_child(actions)
-
-	# --- Meldungen und Hinweise
+	# --- Meldungen und Hinweis
 	msg_label = Label.new()
 	msg_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	msg_label.position.y = 42
@@ -136,40 +153,28 @@ func setup(w: Node) -> void:
 	root.add_child(msg_label)
 
 	hint_label = Label.new()
-	hint_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hint_label.offset_top = -152
-	hint_label.offset_bottom = -134
-	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hint_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	hint_label.offset_right = -12
+	hint_label.offset_bottom = -10
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	hint_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hint_label.add_theme_font_size_override("font_size", 13)
 	hint_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	hint_label.add_theme_constant_override("outline_size", 5)
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_label.text = "Klick: aufheben   •   Taste halten + Maus schwingen + loslassen: werfen\nRechtsklick: absetzen   •   Land greifen und ziehen: Ansicht bewegen   •   F1: Hilfe"
 	root.add_child(hint_label)
-
-	hover_label = Label.new()
-	hover_label.add_theme_font_size_override("font_size", 12)
-	hover_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	hover_label.add_theme_constant_override("outline_size", 5)
-	hover_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(hover_label)
-
-	drag_box = Panel.new()
-	drag_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	drag_box.add_theme_stylebox_override("panel", _box(Color(0.5, 1.0, 0.5, 0.12), 1, 1, 1, 1, Color(0.6, 1.0, 0.6, 0.9)))
-	drag_box.visible = false
-	root.add_child(drag_box)
 
 	_build_pause(root)
 	_build_help(root)
 
 	Game.resources_changed.connect(refresh_top)
+	Game.faith_changed.connect(refresh_top)
 	Game.message.connect(show_message)
 	refresh_top()
-	on_selection_changed()
 
 
-# ------------------------------------------------------------------ Stil
 func _box(bg: Color, l: int, t: int, b: int, r: int, border := BORDER) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -214,12 +219,13 @@ func _make_theme() -> Theme:
 
 # ------------------------------------------------------------------ Aktualisierung
 func refresh_top() -> void:
-	if pop_label == null:
+	if faith_bar == null:
 		return
+	faith_bar.value = Game.faith
+	faith_label.text = "%d %%" % int(round(Game.faith))
+	pop_label.text = "Dorfbewohner: %d" % world.population()
 	for r in res_labels:
 		res_labels[r].text = "%s: %d" % [Game.RES_NAMES[r], Game.res[r]]
-	pop_label.text = "Bevölkerung: %d / %d" % [world.population(), Game.pop_cap]
-	pop_label.add_theme_color_override("font_color", Color(1, 0.5, 0.4) if world.population() >= Game.pop_cap else TEXT)
 
 
 func _process(delta: float) -> void:
@@ -228,10 +234,9 @@ func _process(delta: float) -> void:
 		msg_label.modulate.a = clampf(_msg_t, 0.0, 1.0)
 	_refresh_t -= delta
 	if _refresh_t <= 0.0:
-		_refresh_t = 0.25
-		_refresh_selection_text()
-		_refresh_action_states()
-	hover_label.position = get_viewport().get_mouse_position() + Vector2(18, 14)
+		_refresh_t = 0.2
+		time_label.text = world.time_text()
+		_refresh_info()
 
 
 func show_message(text: String) -> void:
@@ -244,126 +249,27 @@ func set_hint(text: String) -> void:
 	hint_label.text = text
 
 
-func set_hover(e: Node3D, action := "") -> void:
-	if e == null:
-		hover_label.text = ""
+func set_focus(e: Node3D) -> void:
+	_focus = e
+
+
+func _refresh_info() -> void:
+	var e := _focus
+	if e == null or not is_instance_valid(e):
+		info_panel.visible = false
 		return
-	var t: String = e.display_name
-	if e.kind == "resource":
-		t += " – " + e.status_text()
-	if action != "":
-		t += "\nKlick: " + action
-		hover_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.45))
+	info_panel.visible = true
+	if e.kind == "unit":
+		info_title.text = e.display_name
+		var home_txt := ""
+		if e.home and is_instance_valid(e.home):
+			home_txt = "\nWohnt im %s" % e.home.display_name
+		info_text.text = "%s%s\nLeben: %d / %d" % [e.activity_text(), home_txt, e.hp, e.max_hp]
 	else:
-		hover_label.remove_theme_color_override("font_color")
-	hover_label.text = t
+		info_title.text = e.display_name
+		info_text.text = e.status_text()
 
 
-func set_drag_rect(r: Rect2) -> void:
-	drag_box.visible = r.size.length() > 4.0
-	drag_box.position = r.position
-	drag_box.size = r.size
-
-
-func on_selection_changed() -> void:
-	_action_sig = ""
-	_rebuild_actions()
-	_refresh_selection_text()
-	if world.build_type == "":
-		set_hint(_context_hint())
-
-
-func _context_hint() -> String:
-	var su: Array = world.selected_units()
-	if su.is_empty():
-		if world.selected.size() == 1 and world.selected[0].kind == "building":
-			return "Rechtsklick: Sammelpunkt für neue Einheiten setzen"
-		return "Einheiten anklicken oder Rahmen ziehen   •   H: Rathaus   •   F1: Hilfe"
-	return "Ziel anklicken: Goldmine = Gold graben, Baum = Holz fällen, Reh = jagen   •   Rechtsklick Boden: hinlaufen"
-
-
-func _refresh_selection_text() -> void:
-	var sel: Array = world.selected.filter(func(e): return is_instance_valid(e))
-	bottom.visible = not sel.is_empty()
-	if sel.is_empty():
-		return
-	if sel.size() == 1:
-		var e: Node3D = sel[0]
-		sel_title.text = e.display_name
-		match e.kind:
-			"unit":
-				sel_info.text = "%s\nLeben: %d / %d\n%s" % [e.state_text(), e.hp, e.max_hp, e.def.desc]
-			"building":
-				sel_info.text = e.status_text() + "\n" + e.def.desc
-			_:
-				sel_info.text = e.status_text()
-		return
-	var counts := {}
-	for e in sel:
-		counts[e.display_name] = counts.get(e.display_name, 0) + 1
-	sel_title.text = "%d Einheiten" % sel.size()
-	var parts := []
-	for k in counts:
-		parts.append("%d× %s" % [counts[k], k])
-	sel_info.text = ", ".join(parts)
-
-
-func _add_action(text: String, tip: String, cb: Callable, cost := {}) -> void:
-	var b := Button.new()
-	b.text = text
-	b.tooltip_text = tip
-	b.custom_minimum_size = Vector2(118, 38)
-	b.pressed.connect(cb)
-	b.set_meta("cost", cost)
-	actions.add_child(b)
-
-
-func _rebuild_actions() -> void:
-	for c in actions.get_children():
-		c.queue_free()
-	var sel: Array = world.selected.filter(func(e): return is_instance_valid(e))
-	if sel.is_empty():
-		return
-	var su: Array = world.selected_units()
-	if su.size() > 0:
-		var types := {}
-		for u in su:
-			types[u.type] = true
-		if types.has("goldgraeber"):
-			_add_action("Gold abbauen", "Zur nächsten Goldmine: 20 s graben, Gold zum Rathaus bringen, wiederholen.\n(Oder Goldmine anklicken)", world.auto_work.bind("gold"))
-		if types.has("holzfaeller"):
-			_add_action("Holz fällen", "Zum nächsten Baum: 20 s fällen, Holz zum Lager bringen, wiederholen.\n(Oder Baum anklicken)", world.auto_work.bind("holz"))
-		if types.has("jaeger"):
-			_add_action("Jagen", "Nächstes Reh jagen, Beute zum Rathaus bringen, weiterjagen.\n(Oder Reh anklicken)", world.auto_work.bind("jagen"))
-		_add_action("Halt", "Einheiten anhalten", world.stop_selected)
-		var builders := su.filter(func(u): return u.def.can_build)
-		if builders.size() > 0:
-			for t in Game.BUILD_ORDER:
-				var d: Dictionary = Game.BUILDINGS[t]
-				_add_action("%s\n%s" % [d.name, Game.cost_text(d.cost)], "%s\n%s\nBauzeit: %d s" % [d.name, d.desc, int(d.time)],
-					world.start_build.bind(t), d.cost)
-		return
-	if sel.size() == 1 and sel[0].kind == "building":
-		var b: Building = sel[0]
-		if not b.complete:
-			_add_action("Bau abbrechen", "Baustelle entfernen (75 % Rückerstattung)", b.cancel_construction)
-			return
-		for ut in b.def.get("trains", []):
-			var ud: Dictionary = Game.UNITS[ut]
-			_add_action("%s\n%s" % [ud.name, Game.cost_text(ud.cost)], "%s ausbilden\n%s\nDauer: %d s" % [ud.name, ud.desc, int(ud.time)],
-				b.queue_unit.bind(ut), ud.cost)
-		if b.def.has("trains"):
-			_add_action("Letzte abbrechen", "Letzte Ausbildung abbrechen", b.cancel_last_in_queue)
-
-
-func _refresh_action_states() -> void:
-	for c in actions.get_children():
-		if c is Button and c.has_meta("cost"):
-			var cost: Dictionary = c.get_meta("cost")
-			c.modulate = Color(1, 1, 1) if Game.can_afford(cost) else Color(1, 0.6, 0.55)
-
-
-# ------------------------------------------------------------------ Menüs
 func _build_pause(root: Control) -> void:
 	pause_panel = ColorRect.new()
 	(pause_panel as ColorRect).color = Color(0, 0, 0, 0.55)
@@ -420,31 +326,27 @@ func _build_help(root: Control) -> void:
 	help_panel.add_child(l)
 
 
-const HELP_TEXT := """Steuerung
+const HELP_TEXT := """Celtic Gods – du bist der Gott dieses Volkes
 
-Kamera:   W A S D / Pfeiltasten / Bildschirmrand – bewegen
-          Mausrad – zoomen     Q / E oder mittlere Maustaste – drehen
-          H – zum Rathaus springen     Minimap anklicken – springen
+Deine Hand:  Klick auf Dorfbewohner oder Stein – aufheben
+             Linke Taste halten, Maus kräftig schwingen, loslassen – werfen
+             Linke Taste kurz klicken oder Rechtsklick – vorsichtig absetzen
+             Freies Land greifen und ziehen – Ansicht verschieben
 
-Auswahl:  Linksklick – auswählen     Rahmen ziehen – mehrere Einheiten
-          Shift + Klick – hinzufügen   Doppelklick – alle gleichen Typs
+Kamera:      W A S D / Pfeiltasten – bewegen     Mausrad – zoomen
+             Q / E oder mittlere Maustaste – drehen     H – zum Dorf
 
-Befehle (Einheit wählen, dann Ziel anklicken – links oder rechts):
-          Goldmine – Goldgräber graben 20 s, bringen Gold zum Rathaus, wiederholen
-          Baum – Holzfäller fällen 20 s, bringen Holz zum Lager, wiederholen
-          Reh – Jäger schießen mit dem Bogen, holen die Beute, bringen sie zum Rathaus
-          Baustelle – Arbeiter bauen weiter     Rechtsklick Boden – hinlaufen
-          Knöpfe „Gold abbauen“ / „Holz fällen“ / „Jagen“ – nächstes Ziel automatisch
-          Gebäude ausgewählt + Rechtsklick – Sammelpunkt setzen
+Glaube:      Zeige deine Macht! Dorfbewohner hochheben und werfen,
+             Steine schleudern und Gebäude zerstören lässt den Glauben steigen.
+             Abends beten die Dorfbewohner am Lagerfeuer.
+             Zeigst du dich nicht, sinkt der Glaube langsam. Höchstens 100 %.
 
-Bauen:    Arbeiter auswählen → Gebäude-Knopf → Linksklick platzieren
-          R – drehen   Shift – mehrere bauen   Rechtsklick / Esc – abbrechen
+Das Volk:    Arbeitet tagsüber (Holz, Gold, Jagd, Felder, Wache), isst mittags
+             am Lagerfeuer, sitzt abends dort zusammen und schläft nachts.
+             Zerstörte Gebäude bauen die Handwerker wieder auf.
+             Ins Meer Geworfene schwimmen zurück.
 
-Rathaus bildet Holzfäller, Goldgräber und Jäger aus, die Waffenschmiede Krieger.
-Zwischen Gebäuden müssen 5 m frei bleiben.
-Wohnhäuser erhöhen die Bevölkerungsgrenze. Kosten sind Platzhalter.
-
-F5 – Speichern   F9 – Laden   F11 – Vollbild an/aus   F1 – Hilfe schließen"""
+F5 – Speichern   F9 – Laden   F11 – Vollbild   F1 – Hilfe schließen"""
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -459,11 +361,11 @@ func toggle_help() -> void:
 
 func toggle_pause() -> void:
 	pause_panel.visible = not pause_panel.visible
-	world.paused = pause_panel.visible
-	get_tree().paused = pause_panel.visible
+	world.set_paused(pause_panel.visible)
 
 
 func _to_menu() -> void:
-	get_tree().paused = false
+	world.set_paused(false)
 	Game.stop_coast_sounds()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")

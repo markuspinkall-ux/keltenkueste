@@ -1,8 +1,17 @@
 extends Node
-## Globaler Spielzustand (Autoload "Game"): Ressourcen, Definitionen, Audio, Modell-Helfer.
+## Globaler Spielzustand (Autoload "Game"): Glaube, Tageszeit, Vorräte des Dorfes,
+## Definitionen, Audio, Modell-Helfer.
 
 signal resources_changed
 signal message(text: String)
+signal faith_changed
+
+# Glaube: Startwert 70 %, höchste Stufe 100 %
+const FAITH_START := 70.0
+const FAITH_MAX := 100.0
+var faith := FAITH_START
+var hour := 7.0      # Tageszeit 0–24
+var day := 1
 
 const SEA_LEVEL := 0.0
 
@@ -28,6 +37,12 @@ const UNITS := {
 		"height": 2.65, "yaw": 0.0, "speed": 4.8, "hp": 140, "damage": 20,
 		"cost": {"nahrung": 60, "gold": 20}, "time": 14.0, "can_build": false, "gathers": "",
 		"desc": "Verteidigt die Kolonie und greift gegnerische Einheiten an (Gegner folgen in einer späteren Version).",
+	},
+	"bauer": {
+		"name": "Bauer", "model": "res://assets/models/units/goldgraeber.glb",
+		"height": 2.45, "yaw": 0.0, "speed": 4.6, "hp": 60, "damage": 4,
+		"cost": {}, "time": 1.0, "can_build": true, "gathers": "",
+		"desc": "Bestellt die Felder am Gehöft und erntet Nahrung.",
 	},
 	"jaeger": {
 		"name": "Jäger", "model": "res://assets/models/units/jaeger.glb",
@@ -60,8 +75,7 @@ const BUILDINGS := {
 	"bauernhof": {
 		"name": "Bauernhof", "model": "res://assets/models/buildings/bauernhof.glb",
 		"fit": 14.0, "radius": 6.0, "yaw": 0.0, "cost": {"holz": 90}, "time": 25.0,
-		"produces": {"nahrung": 5}, "interval": 6.0,
-		"desc": "Keltisches Gehöft. Erzeugt laufend Nahrung (+5 alle 6 s).",
+		"desc": "Keltisches Gehöft. Die Bauern bestellen hier die Felder.",
 	},
 	"saegewerk": {
 		"name": "Sägewerk", "model": "res://assets/models/buildings/saegewerk.glb",
@@ -175,7 +189,16 @@ func user_arg(prefix: String) -> String:
 func reset() -> void:
 	res = START_RES.duplicate()
 	pop_cap = 0
+	faith = FAITH_START
+	hour = 7.0
+	day = 1
 	resources_changed.emit()
+	faith_changed.emit()
+
+
+func add_faith(amount: float) -> void:
+	faith = clampf(faith + amount, 0.0, FAITH_MAX)
+	faith_changed.emit()
 
 
 # ------------------------------------------------------------------ Ressourcen
